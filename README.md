@@ -5,12 +5,12 @@ Python library for **Hyperledger Iroha 2**.
 This README provides essential information on how to install, build, and test the library, as well as useful references for deeper exploration.
 
 ## Table of Contents
-1. [Description](#description)  
-2. [Library Version](#library-version)  
-3. [Environment Requirements](#environment-requirements)  
-4. [Installation and Build](#installation-and-build)  
-5. [Verification of Installation](#verification-of-installation)  
-6. [Running Tests](#running-tests)  
+1. [Description](#description)
+2. [Library Version](#library-version)
+3. [Environment Requirements](#environment-requirements)
+4. [Installation and Build](#installation-and-build)
+5. [Verification of Installation](#verification-of-installation)
+6. [Running Tests](#running-tests)
 7. [Additional Resources](#additional-resources)
 
 ## Description
@@ -19,64 +19,56 @@ This library offers a Python interface for **Hyperledger Iroha 2**, providing cl
 
 ## Library Version
 
-- If you are using the **latest Iroha release** (iroha2 MVP), please use the `main` branch.  
+- If you are using the **latest Iroha release** (iroha2 MVP), please use the `main` branch.
 - If you are using **rc20**, switch to the `stable` branch.
 
 ## Environment Requirements
 
-- **Rust** toolchain pinned to `nightly-2024-09-09` (necessary for building the library).  
-- **Python 3.12** (based on the provided wheel file).  
-- **Poetry** (for running tests) and any other dependencies required by `maturin` for building.  
-- A functional local instance of **Hyperledger Iroha 2** for integration and testing purposes.
+- Install Rust with rustup and Python 3.12 with venv support.
+- The integration tests also require a local Hyperledger Iroha 2 network.
 
 ## Installation and Build
 
-1. **Set the Rust toolchain** to the required nightly version:
-   ```sh
-   rustup override set nightly-2024-09-09
-   ```
+Run these commands from the repository root in a POSIX shell. The Rust toolchain matches the one used in CI.
 
-2. **Build** the library with `maturin`:
-   ```sh
-   maturin build
-   ```
-   This command generates a `.whl` file in the `target/wheels/` directory.
+```sh
+rustup toolchain install nightly-2024-09-09
+rustup override set nightly-2024-09-09
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install "maturin>=1.3,<2.0"
+wheel_dir="$(mktemp -d)"
+maturin build --interpreter python --out "$wheel_dir"
+python -m pip install "$wheel_dir"/iroha2-*.whl
+```
 
-3. **Install** the generated package:
-   ```sh
-   pip install --break-system-packages target/wheels/iroha-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl
-   ```
-   The exact filename may differ depending on your system and Python version.
+A fresh output directory keeps older wheels for other Python versions or platforms out of the installation.
 
 ## Verification of Installation
 
-To verify successful installation:
+Check that the active interpreter can import the extension and print its location.
+
 ```sh
-python -c "import iroha; print(dir(iroha))"
+python -c "import iroha2; print(iroha2.__file__)"
 ```
-If the library is correctly installed, you should see output similar to:
-```
-['Account', 'AccountId', 'Asset', 'AssetDefinition', 'AssetDefinitionId', 'AssetId', 'AssetType', 'BlockHeader', 'Client', 'DomainId', 'Instruction', 'KeyPair', 'Mintable', 'NewAccount', 'NewAssetDefinition', 'PrivateKey', 'PublicKey', 'Role', 'SignedTransaction', 'TransactionQueryOutput', '__all__', '__builtins__', '__cached__', '__doc__', '__file__', '__loader__', '__name__', '__package__', '__path__', '__spec__', 'hash', 'iroha']
-```
-If you encounter an error like:
-```
-ModuleNotFoundError: No module named 'iroha'
-```
-it means the installation did not succeed correctly, and Python cannot locate the package. Double-check that you installed the wheel in the same Python environment where you’re running the command.
+
+If Python reports `ModuleNotFoundError: No module named 'iroha2'`, activate the same virtual environment you used for installation.
 
 ## Running Tests
 
-1. In the main Iroha repository, set up the local test environment:
+1. In the main Iroha 2 repository, start a local test network.
+
    ```sh
    scripts/test_env.py setup
    ```
-   This prepares a local Iroha test network.
 
-2. In this repository (the Iroha Python one), run:
+2. Return to this repository and run the tests in the virtual environment.
+
    ```sh
-   poetry run python -m pytest tests/
+   . .venv/bin/activate
+   python -m pip install pytest faker allure-pytest
+   python -m pytest tests/
    ```
-   This command will execute the test suite, verifying the library’s functionality.
 
 ## Additional Resources
 

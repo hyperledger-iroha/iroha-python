@@ -32,11 +32,18 @@ jobs:
       - name: Set toolchain
         run: rustup default ${{ env.TOOLCHAIN_VER }}
       - name: Build irohad
-        run: cd iroha_daemon && cargo build --release && mkdir target/debug -p && cp target/release/irohad target/debug/irohad && cp target/release/iroha target/debug/iroha
+        run: cd iroha_daemon && cargo build --release --locked && mkdir target/debug -p && cp target/release/irohad target/debug/irohad && cp target/release/iroha target/debug/iroha
       - name: Build kagami
-        run: cd iroha_daemon && cargo build --bin kagami
+        run: cd iroha_daemon && cargo build --locked --bin kagami
       - name: Build default executor
-        run: cd iroha_daemon && cargo run --release --bin iroha_wasm_builder -- build ./wasm/libs/default_executor --optimize --out-file ./defaults/executor.wasm
+        working-directory: iroha_daemon
+        run: |
+          # The RC daemon pins a 2024 compiler. Its nested workspace has no
+          # lockfile, so start with the daemon's compatible dependency versions.
+          if [[ ! -f wasm/Cargo.lock ]]; then
+            cp Cargo.lock wasm/Cargo.lock
+          fi
+          cargo run --release --locked --bin iroha_wasm_builder -- build ./wasm/libs/default_executor --optimize --out-file ./defaults/executor.wasm
       - name: Build and verify the wheel in the test environment
         run: |
           python -m venv .venv

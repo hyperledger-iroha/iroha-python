@@ -42,6 +42,10 @@ jobs:
           # lockfile, so start with the daemon's compatible dependency versions.
           if [[ ! -f wasm/Cargo.lock ]]; then
             cp Cargo.lock wasm/Cargo.lock
+            # Resolve the two executor-only packages. Later dlmalloc releases
+            # require const mutable references unavailable on this nightly.
+            cargo metadata --format-version 1 --manifest-path wasm/Cargo.toml --filter-platform wasm32-unknown-unknown >/dev/null
+            cargo update --manifest-path wasm/Cargo.toml -p dlmalloc --precise 0.2.6
           fi
           cargo run --release --locked --bin iroha_wasm_builder -- build ./wasm/libs/default_executor --optimize --out-file ./defaults/executor.wasm
       - name: Build and verify the wheel in the test environment

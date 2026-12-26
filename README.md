@@ -1,40 +1,75 @@
-# Iroha python
+# Iroha Python
 
-Python library for Hyperledger Iroha 2.
+Python library for **Hyperledger Iroha 2**.
 
-## Version
+This README provides essential information on how to install, build, and test the library, as well as useful references for deeper exploration.
 
-If you are using the latest iroha release, iroha2 MVP, then you should use the `main` branch. If you are using rc20 then you should use the 'stable' branch.
+## Table of Contents
+1. [Description](#description)
+2. [Library Version](#library-version)
+3. [Environment Requirements](#environment-requirements)
+4. [Installation and Build](#installation-and-build)
+5. [Verification of Installation](#verification-of-installation)
+6. [Running Tests](#running-tests)
+7. [Additional Resources](#additional-resources)
 
-## Install
+## Description
 
-To build, use the nightly-2024-09-09 version of the rust toolchain. Set it as the default before executing the build steps. TODO, complete list of dependencies.
+This library offers a Python interface for **Hyperledger Iroha 2**, providing classes and methods needed to integrate Iroha functionality into your Python projects. It covers core entities such as `Account`, `Asset`, `Domain`, `Transaction`, and many others.
 
-```sh
-maturin build
-pip install --break-system-packages target/wheels/iroha-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl
-```
+## Library Version
 
-The exact path to the .whl file may vary. After an installation, do a small test to check the installation was successful. Normally, this test will display the library's contents:
+- If you are using the **latest Iroha release** (iroha2 MVP), please use the `main` branch.
+- If you are using **rc20**, switch to the `stable` branch.
 
-```
-python -c "import iroha2; print(dir(iroha2))"
-['Account', 'AccountId', 'Asset', 'AssetDefinition', 'AssetDefinitionId', 'AssetId', 'AssetType', 'BlockHeader', 'Client', 'CommittedTransaction', 'DomainId', 'Instruction', 'KeyPair', 'Mintable', 'NewAssetDefinition', 'PrivateKey', 'PublicKey', 'Role', 'SignedTransaction', '__all__', '__builtins__', '__cached__', '__doc__', '__file__', '__loader__', '__name__', '__package__', '__path__', '__spec__', 'hash', 'iroha2']
-```
+## Environment Requirements
 
-If there was no error, you should be able to use iroha-python library.
-You may also see an error that ends like this:
+- Install Rust with rustup and Python 3.12 with venv support.
+- The integration tests also require a local Hyperledger Iroha 2 network.
 
-```
-ModuleNotFoundError: No module named 'iroha2'
-```
+## Installation and Build
 
-This means that the pip install did not work properly.
-
-## Running the tests
-
-Running the tests requires you to have a running local test network of iroha. In the main iroha repository you must run 'scripts/test_env.py setup'. Then you can run the following command to run the python library test suite.
+Run these commands from the repository root in a POSIX shell. The Rust toolchain matches the one used in CI.
 
 ```sh
-poetry run python -m pytest tests/
+rustup toolchain install nightly-2024-09-09
+rustup override set nightly-2024-09-09
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install "maturin>=1.3,<2.0"
+wheel_dir="$(mktemp -d)"
+maturin build --interpreter python --out "$wheel_dir"
+python -m pip install "$wheel_dir"/iroha2-*.whl
 ```
+
+A fresh output directory keeps older wheels for other Python versions or platforms out of the installation.
+
+## Verification of Installation
+
+Check that the active interpreter can import the extension and print its location.
+
+```sh
+python -c "import iroha2; print(iroha2.__file__)"
+```
+
+If Python reports `ModuleNotFoundError: No module named 'iroha2'`, activate the same virtual environment you used for installation.
+
+## Running Tests
+
+1. In the main Iroha 2 repository, start a local test network.
+
+   ```sh
+   scripts/test_env.py setup
+   ```
+
+2. Return to this repository and run the tests in the virtual environment.
+
+   ```sh
+   . .venv/bin/activate
+   python -m pip install pytest faker allure-pytest
+   python -m pytest tests/
+   ```
+
+## Additional Resources
+
+- [Hyperledger Iroha 2 Documentation](https://github.com/hyperledger/iroha)

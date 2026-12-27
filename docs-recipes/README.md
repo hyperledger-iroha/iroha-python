@@ -136,7 +136,49 @@ Revoking a direct grant leaves role assignments and ownership unchanged.
 
 ## Multisignature accounts
 
-This Python SDK has no high-level API for multisignature proposals or
-approvals. The [RC1.5 CLI guide](https://github.com/hyperledger-iroha/iroha/blob/v2.0.0-rc.1.5/crates/iroha_cli/docs/multisig.md)
-covers registration, proposals, approval and the account key warning for
-that release. Role membership alone does not set a signature quorum.
+Use an existing RC1.5 multisignature account and a separate client for each
+signatory. The [matching CLI guide](https://github.com/hyperledger-iroha/iroha/blob/v2.0.0-rc.1.5/crates/iroha_cli/docs/multisig.md)
+covers registration and listing pending proposals. **On this release, anyone
+with the multisignature account's private key can operate it directly.**
+Role membership alone does not set a signature quorum.
+
+For example, suppose the multisignature account owns a domain and the
+signatories want to register a new account there. Set `multisig_id` and
+`recipient_id` to the full account IDs. The proposer builds the instruction
+list and submits it through their own configured client.
+
+```python
+from iroha2 import Instruction
+
+actions = [Instruction.register_account(recipient_id)]
+proposal_id = Instruction.multisig_instructions_hash(actions)
+proposal = Instruction.multisig_propose(multisig_id, actions)
+transaction_hash = proposer_client.submit_executable_only_success(proposal)
+```
+
+The proposer supplies the first approval. The proposal uses the account's
+default lifetime. For a shorter lifetime, pass a positive integer such as
+`transaction_ttl_ms=60000` to `multisig_propose`. The executor checks the
+account's limit. The returned transaction hash identifies this submission.
+The proposal ID depends only on the ordered instructions.
+
+From another registered signatory's account, use `iroha multisig list all`
+to inspect the pending proposal. Check the account, permissions, contents,
+expiry and existing approvals. If another approval is needed, reconstruct
+the intended actions independently and compare their hash to the listed
+proposal ID before signing.
+
+```python
+from iroha2 import Instruction
+
+reviewed = [Instruction.register_account(recipient_id)]
+if Instruction.multisig_instructions_hash(reviewed).lower() != listed_id.lower():
+    raise ValueError("The pending proposal differs from the reviewed instructions")
+approval = Instruction.multisig_approve(multisig_id, reviewed)
+approver_client.submit_executable_only_success(approval)
+```
+
+`multisig_approve` computes the hash from the reviewed instructions. It accepts
+a single instruction or a nonempty sequence. A committed approval can still
+leave the proposal below quorum. Check the resulting ledger state before
+repeating the operation.

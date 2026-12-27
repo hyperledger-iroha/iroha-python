@@ -1,4 +1,6 @@
 use crate::data_model::metadata;
+use iroha::executor_data_model::isi::multisig::{MultisigApprove, MultisigPropose};
+use iroha_crypto::HashOf;
 use iroha_data_model::domain::NewDomain;
 use iroha_data_model::isi::{Mint, Register, Transfer, Unregister};
 use iroha_data_model::parameter::{
@@ -35,8 +37,77 @@ fn permission_token(py: Python<'_>, (name, payload): (&str, &str)) -> PyResult<P
 #[pyclass(name = "Instruction")]
 pub struct PyInstruction(pub InstructionBox);
 
+pub(crate) fn extract_instructions(py: Python<'_>, isi: PyObject) -> PyResult<Vec<InstructionBox>> {
+    if let Ok(single) = isi.extract::<PyInstruction>(py) {
+        return Ok(vec![single.0]);
+    }
+    let list = isi.extract::<Vec<PyInstruction>>(py).map_err(|_| {
+        PyValueError::new_err("Expected an Instruction or a sequence of Instructions")
+    })?;
+    if list.is_empty() {
+        return Err(PyValueError::new_err(
+            "At least one instruction is required",
+        ));
+    }
+    Ok(list.into_iter().map(|instruction| instruction.0).collect())
+}
+
 #[pymethods]
 impl PyInstruction {
+    /// Propose an ordered set of instructions as a signatory of an existing
+    /// RC1.5 multisig account. The proposer supplies the first approval.
+    /// Omit transaction_ttl_ms to use the account's default lifetime.
+    #[staticmethod]
+    #[pyo3(signature = (account_id, instructions, *, transaction_ttl_ms=None))]
+    fn multisig_propose(
+        py: Python<'_>,
+        account_id: &str,
+        instructions: PyObject,
+        transaction_ttl_ms: Option<&PyAny>,
+    ) -> PyResult<Self> {
+        let account =
+            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let instructions = extract_instructions(py, instructions)?;
+        let ttl =
+            match transaction_ttl_ms {
+                None => None,
+                Some(value) => {
+                    if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyLong>() {
+                        return Err(PyTypeError::new_err(
+                            "transaction_ttl_ms must be an integer",
+                        ));
+                    }
+                    Some(NonZeroU64::new(value.extract::<u64>()?).ok_or_else(|| {
+                        PyValueError::new_err("transaction_ttl_ms must be positive")
+                    })?)
+                }
+            };
+        Ok(Self(
+            MultisigPropose::new(account, instructions, ttl).into(),
+        ))
+    }
+
+    /// Return the proposal identifier used by the RC1.5 CLI. This hashes only
+    /// the ordered instructions. Verify the account and expiry separately.
+    #[staticmethod]
+    fn multisig_instructions_hash(py: Python<'_>, instructions: PyObject) -> PyResult<String> {
+        Ok(HashOf::new(&extract_instructions(py, instructions)?).to_string())
+    }
+
+    /// Approve the exact instructions you reviewed for this multisig account.
+    /// The executor checks membership, expiry and quorum.
+    #[staticmethod]
+    fn multisig_approve(
+        py: Python<'_>,
+        account_id: &str,
+        instructions: PyObject,
+    ) -> PyResult<Self> {
+        let account =
+            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let hash = HashOf::new(&extract_instructions(py, instructions)?);
+        Ok(Self(MultisigApprove::new(account, hash).into()))
+    }
+
     /// Build a SetParameter instruction for a built-in chain parameter.
     ///
     /// Use the dotted field names from the chain configuration, for example

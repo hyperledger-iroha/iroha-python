@@ -19,7 +19,7 @@ use crate::data_model::domain::PyDomain;
 use crate::data_model::metadata;
 use crate::data_model::role::*;
 use crate::data_model::tx::*;
-use crate::isi::PyInstruction;
+use crate::isi::extract_instructions;
 use iroha_crypto::{Hash, HashOf};
 use iroha_data_model::account::AccountId;
 use iroha_data_model::prelude::*;
@@ -32,21 +32,6 @@ const DEFAULT_TRANSACTION_TIME_TO_LIVE_MS: NonZeroU64 =
     unsafe { NonZeroU64::new_unchecked(100_000) };
 const DEFAULT_TRANSACTION_STATUS_TIMEOUT_MS: u64 = 15_000;
 const DEFAULT_ADD_TRANSACTION_NONCE: bool = false;
-
-fn instructions(py: Python<'_>, isi: PyObject) -> PyResult<Vec<InstructionBox>> {
-    if let Ok(single) = isi.extract::<PyInstruction>(py) {
-        return Ok(vec![single.0]);
-    }
-    let list = isi.extract::<Vec<PyInstruction>>(py).map_err(|_| {
-        PyValueError::new_err("Expected an Instruction or a sequence of Instructions")
-    })?;
-    if list.is_empty() {
-        return Err(PyValueError::new_err(
-            "At least one instruction is required",
-        ));
-    }
-    Ok(list.into_iter().map(|instruction| instruction.0).collect())
-}
 
 #[pyclass]
 pub struct Client {
@@ -116,7 +101,7 @@ impl Client {
         isi: PyObject,
         metadata: Option<&PyDict>,
     ) -> PyResult<String> {
-        let instructions = instructions(py, isi)?;
+        let instructions = extract_instructions(py, isi)?;
         let metadata = metadata::from_dict(metadata)?;
         py.allow_threads(|| self.client.submit_all_with_metadata(instructions, metadata))
             .map(|hash| hash.to_string())
@@ -132,7 +117,7 @@ impl Client {
         isi: PyObject,
         metadata: Option<&PyDict>,
     ) -> PyResult<String> {
-        let instructions = instructions(py, isi)?;
+        let instructions = extract_instructions(py, isi)?;
         let metadata = metadata::from_dict(metadata)?;
         // The Rust client starts listening before submission and ignores queued events.
         py.allow_threads(|| {

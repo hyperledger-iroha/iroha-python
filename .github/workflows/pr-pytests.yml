@@ -49,6 +49,10 @@ jobs:
           # The executor is a separate workspace. Seed its dependency resolution
           # with the peer's pins so its nightly can read the selected manifests.
           cp Cargo.lock wasm/Cargo.lock
+          # The root lock omits dlmalloc. Resolve the nested packages first,
+          # then use the version declared by the peer for its pinned nightly.
+          cargo metadata --manifest-path wasm/Cargo.toml --format-version 1 --filter-platform wasm32-unknown-unknown > /dev/null
+          cargo update --manifest-path wasm/Cargo.toml -p dlmalloc --precise 0.2.6
           cargo run --locked --release --bin iroha_wasm_builder -- build ./wasm/libs/default_executor --optimize --out-file ./defaults/executor.wasm
       - name: Build and install the Python SDK
         run: |

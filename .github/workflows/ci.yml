@@ -1,8 +1,6 @@
 name: Iroha 1 branch workflow
 on:
   push:
-    branches:
-      - iroha1-main
     tags:
       - 'v1*'
 

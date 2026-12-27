@@ -1,0 +1,48 @@
+name: Iroha 1 Python package
+
+on:
+  pull_request:
+    branches: [iroha1-main]
+  push:
+    branches: [iroha1-main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-wheel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+      - name: Build and test the installed wheel
+        shell: bash
+        env:
+          PIP_ONLY_BINARY: ':all:'
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/iroha1.XXXXXX")
+          mkdir "$work/src"
+          cp -R LICENSE README.md iroha "$work/src/"
+          # Replace the release template only in the disposable build tree.
+          python - "$work/src/setup.py" <<'PY'
+          from pathlib import Path
+          import sys
+
+          template = Path("setup.py").read_text(encoding="utf-8")
+          token = "{{ PYPI_VERSION }}"
+          if template.count(token) != 1:
+              raise SystemExit("Expected one version placeholder in setup.py")
+          Path(sys.argv[1]).write_text(template.replace(token, "0.0.0.dev0"), encoding="utf-8")
+          PY
+          python -m pip wheel --no-deps --wheel-dir "$work/dist" "$work/src"
+          python -m pip install -r dev-requirements.txt pytest "$work"/dist/*.whl
+          python -m pip check
+
+          # Keep the checkout and its uninstalled package off the import path.
+          cp -R iroha/tests/unit "$work/unit"
+          cd "$work" || exit 1
+          python -I -m pytest -q unit

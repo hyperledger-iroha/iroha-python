@@ -58,6 +58,24 @@ or pass `Mintable.ONCE` to allow one mint. In the instruction helper,
 `mintable` is a keyword-only argument. The third positional argument remains
 the metadata dictionary. Creating the instruction sends no transaction.
 
+## Register a domain, an account and an asset
+
+Run these independent examples from the checkout root on the disposable
+RC1.5 network. They reuse the test client. The account and asset examples
+use the existing `wonderland` domain.
+
+```sh
+PYTHONPATH=. python docs-recipes/3.register-domain.py
+PYTHONPATH=. python docs-recipes/4.register-account.py
+PYTHONPATH=. python docs-recipes/5.register-and-mint.py
+```
+
+Each script checks for its target first and skips registration if present.
+The last script registers `time#wonderland` and mints five units in one
+transaction. Rerunning it leaves the existing balance unchanged. Each
+submission waits for confirmation and reports rejection or timeout.
+After a timeout, check the transaction status before retrying.
+
 ## Mint and transfer units
 
 ```sh

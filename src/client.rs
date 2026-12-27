@@ -49,6 +49,17 @@ impl Client {
         api_url: &str,
         chain_id: &str,
     ) -> PyResult<Self> {
+        let mut torii_api_url = url::Url::parse(api_url)
+            .map_err(|err| PyValueError::new_err(format!("Invalid api_url: {err}")))?;
+        if !matches!(torii_api_url.scheme(), "http" | "https") {
+            return Err(PyValueError::new_err("api_url must use HTTP or HTTPS"));
+        }
+        // We construct Config directly, so match the Rust config parser here.
+        // The client requires a directory path when joining endpoint names.
+        if !torii_api_url.path().ends_with('/') {
+            torii_api_url.set_path(&format!("{}/", torii_api_url.path()));
+        }
+
         let config = IrohaClientConfig {
             chain: ChainId::from(chain_id),
             account: AccountId::from_str(account_id)
@@ -59,8 +70,7 @@ impl Client {
                     .map_err(|e| PyValueError::new_err(e.to_string()))?,
                 password: iroha::secrecy::SecretString::new(password.to_string()),
             }),
-            torii_api_url: url::Url::parse(api_url)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            torii_api_url,
             transaction_ttl: std::time::Duration::from_millis(
                 DEFAULT_TRANSACTION_TIME_TO_LIVE_MS.into(),
             ),

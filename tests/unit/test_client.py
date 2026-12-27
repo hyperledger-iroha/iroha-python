@@ -11,7 +11,7 @@ from tests import account_id, chain_id, key_pair, password, web_login
 
 
 @contextmanager
-def endpoint(response, status=200):
+def endpoint(response, status=200, *, prefix=""):
     requests = []
 
     class Handler(BaseHTTPRequestHandler):
@@ -29,7 +29,7 @@ def endpoint(response, status=200):
         thread = Thread(target=server.serve_forever, args=(0.01,))
         thread.start()
         try:
-            url = f"http://127.0.0.1:{server.server_port}/"
+            url = f"http://127.0.0.1:{server.server_port}/{prefix}"
             yield (
                 Client.create(key_pair, account_id, web_login, password, url, chain_id),
                 requests,
@@ -77,6 +77,19 @@ def test_status():
             "queue_size": 7,
         }
     assert requests == [("GET", "/status", b"")]
+
+
+@pytest.mark.parametrize("prefix", ["torii/peer", "torii/peer/", "torii/peer?lang=en"])
+def test_status_preserves_proxy_path(prefix):
+    with endpoint(bytes(11), prefix=prefix) as (client, requests):
+        assert client.get_status()["blocks"] == 0
+    assert requests == [("GET", "/torii/peer/status", b"")]
+
+
+@pytest.mark.parametrize("url", ["ws://127.0.0.1:8080/", "file:///tmp/torii/"])
+def test_client_rejects_non_http_urls(url):
+    with pytest.raises(ValueError, match="api_url"):
+        Client.create(key_pair, account_id, web_login, password, url, chain_id)
 
 
 def test_signed_asset_definition_options():

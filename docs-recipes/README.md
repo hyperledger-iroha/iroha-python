@@ -33,8 +33,10 @@ for asset_id in client.query_all_assets_owned_by_account(account_id):
 To use your own account, see `load_client` in [the transfer example](6.transfer.py).
 Give it a text file containing a JSON object with `account_id`, `api_url` and
 `chain_id`. Pass the matching `KeyPair`, web login and password separately at
-runtime. The API URL must end in a slash. The signer needs permission to
-register the objects used in the examples.
+runtime. Use an HTTP or HTTPS URL. If Torii runs behind a reverse proxy,
+`https://example.org/torii` and `https://example.org/torii/` both send
+status requests to `https://example.org/torii/status`. The signer needs
+permission to register the objects used in the examples.
 
 ## Define an asset with Python arguments
 

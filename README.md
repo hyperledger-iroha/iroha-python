@@ -31,6 +31,33 @@ ModuleNotFoundError: No module named 'iroha2'
 
 This means that the pip install did not work properly.
 
+## Changing a built-in chain parameter
+
+Build an instruction with the field name and an integer value. Constructing it
+does not contact a peer. On a running network the default executor requires
+`CanSetParameters` for the submitting account.
+
+```python
+from iroha2 import Instruction
+
+change = Instruction.set_parameter("block.max_transactions", 512)
+# Submit through a configured, authorized client when ready.
+# tx_hash = client.submit_executable_only_success(change)
+```
+
+The SDK for Iroha 2 RC1 accepts the following names. Values must fit in an
+unsigned 64-bit integer. Booleans and floating-point values are rejected.
+
+| Fields | Values |
+| --- | --- |
+| `sumeragi.block_time_ms`, `sumeragi.commit_time_ms`, `sumeragi.max_clock_drift_ms` | Non-negative milliseconds |
+| `block.max_transactions`, `transaction.max_instructions` | Positive counts |
+| `transaction.smart_contract_size`, `smart_contract.memory`, `executor.memory` | Positive byte limits |
+| `smart_contract.fuel`, `executor.fuel` | Positive fuel limits |
+
+The peer checks authority and applies its own validation rules. Custom
+executor-defined parameters are outside this API.
+
 ## Running the tests
 
 Running the tests requires you to have a running local test network of iroha. In the main iroha repository you must run 'scripts/test_env.py setup'. Then you can run the following command to run the python library test suite.

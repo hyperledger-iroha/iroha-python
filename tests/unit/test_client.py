@@ -125,3 +125,57 @@ def test_failed_requests_keep_context():
             RuntimeError, match="(?s)Transaction submission failed.*503"
         ):
             client.submit_executable(Instruction.register_domain("store"))
+
+
+# The two SCALE variant tags after SetParameter identify the group and field.
+PARAMETERS = [
+    ("sumeragi.block_time_ms", 0, 0),
+    ("sumeragi.commit_time_ms", 0, 1),
+    ("sumeragi.max_clock_drift_ms", 0, 2),
+    ("block.max_transactions", 1, 0),
+    ("transaction.max_instructions", 2, 0),
+    ("transaction.smart_contract_size", 2, 1),
+    ("smart_contract.fuel", 3, 0),
+    ("smart_contract.memory", 3, 1),
+    ("executor.fuel", 4, 0),
+    ("executor.memory", 4, 1),
+]
+
+
+def test_signed_chain_parameters():
+    with endpoint(b"") as (client, requests):
+        for name, group, field in PARAMETERS:
+            value = 0 if group == 0 else 2**32 + 17
+            client.submit_executable(Instruction.set_parameter(name, value))
+            body = requests[-1][2]
+            # Executable::Instructions, one instruction, SetParameter, then its value.
+            expected = bytes([0, 4, 10, group, field]) + value.to_bytes(8, "little")
+            assert expected in body, name
+            SignedTransaction.decode_hex(body.hex())
+    assert len(requests) == len(PARAMETERS)
+
+
+@pytest.mark.parametrize("name", [name for name, group, _ in PARAMETERS if group])
+def test_chain_parameter_limits_require_positive_values(name):
+    with pytest.raises(ValueError, match="must be positive"):
+        Instruction.set_parameter(name, 0)
+
+
+@pytest.mark.parametrize(
+    ("value", "error"),
+    [
+        (True, TypeError),
+        (1.5, TypeError),
+        ("5", TypeError),
+        (-1, OverflowError),
+        (2**64, OverflowError),
+    ],
+)
+def test_chain_parameter_requires_unsigned_integer(value, error):
+    with pytest.raises(error):
+        Instruction.set_parameter("block.max_transactions", value)
+
+
+def test_unknown_chain_parameter():
+    with pytest.raises(ValueError, match="unknown built-in"):
+        Instruction.set_parameter("block.max_transaction", 5)

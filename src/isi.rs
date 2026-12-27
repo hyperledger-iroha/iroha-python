@@ -1,10 +1,16 @@
 use crate::data_model::metadata;
 use iroha_data_model::domain::NewDomain;
 use iroha_data_model::isi::{Mint, Register, Transfer, Unregister};
+use iroha_data_model::parameter::{
+    BlockParameter, SmartContractParameter, SumeragiParameter, TransactionParameter,
+};
 use iroha_data_model::prelude::*;
-use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
-
-use std::str::FromStr;
+use pyo3::{
+    exceptions::{PyTypeError, PyValueError},
+    prelude::*,
+    types::{PyBool, PyDict, PyLong},
+};
+use std::{num::NonZeroU64, str::FromStr};
 
 use crate::data_model::asset::{numeric_value, PyNewAssetDefinition};
 
@@ -14,6 +20,52 @@ pub struct PyInstruction(pub InstructionBox);
 
 #[pymethods]
 impl PyInstruction {
+    /// Build a SetParameter instruction for a built-in chain parameter.
+    ///
+    /// Use the dotted field names from the chain configuration, for example
+    /// `block.max_transactions`. Timing fields are in milliseconds.
+    #[staticmethod]
+    fn set_parameter(name: &str, value: &PyAny) -> PyResult<Self> {
+        if value.is_instance_of::<PyBool>() || !value.is_instance_of::<PyLong>() {
+            return Err(PyTypeError::new_err("parameter value must be an integer"));
+        }
+        let value = value.extract::<u64>()?;
+        let limit = || {
+            NonZeroU64::new(value)
+                .ok_or_else(|| PyValueError::new_err(format!("{name} must be positive")))
+        };
+        let parameter = match name {
+            "sumeragi.block_time_ms" => Parameter::Sumeragi(SumeragiParameter::BlockTimeMs(value)),
+            "sumeragi.commit_time_ms" => {
+                Parameter::Sumeragi(SumeragiParameter::CommitTimeMs(value))
+            }
+            "sumeragi.max_clock_drift_ms" => {
+                Parameter::Sumeragi(SumeragiParameter::MaxClockDriftMs(value))
+            }
+            "block.max_transactions" => Parameter::Block(BlockParameter::MaxTransactions(limit()?)),
+            "transaction.max_instructions" => {
+                Parameter::Transaction(TransactionParameter::MaxInstructions(limit()?))
+            }
+            "transaction.smart_contract_size" => {
+                Parameter::Transaction(TransactionParameter::SmartContractSize(limit()?))
+            }
+            "smart_contract.fuel" => {
+                Parameter::SmartContract(SmartContractParameter::Fuel(limit()?))
+            }
+            "smart_contract.memory" => {
+                Parameter::SmartContract(SmartContractParameter::Memory(limit()?))
+            }
+            "executor.fuel" => Parameter::Executor(SmartContractParameter::Fuel(limit()?)),
+            "executor.memory" => Parameter::Executor(SmartContractParameter::Memory(limit()?)),
+            _ => {
+                return Err(PyValueError::new_err(format!(
+                    "unknown built-in chain parameter: {name}"
+                )))
+            }
+        };
+        Ok(Self(InstructionBox::SetParameter(SetParameter(parameter))))
+    }
+
     #[staticmethod]
     /// Create an instruction for registering a new domain.
     fn register_domain(domain_id: &str, metadata: Option<&PyDict>) -> PyResult<PyInstruction> {

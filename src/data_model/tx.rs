@@ -76,13 +76,11 @@ impl PySignedTransaction {
     pub fn authority(&self) -> PyAccountId {
         self.0.authority().clone().into()
     }
-    /*
-    /// Return transaction metadata.
-    pub fn metadata(&self) -> &UnlimitedMetadata {
-        let SignedTransaction::V1(tx) = self;
-        &tx.payload.metadata
+    /// Return a copy of the signed transaction's metadata.
+    #[getter]
+    fn get_metadata(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PyDict>> {
+        super::metadata::to_dict(py, self.0.metadata())
     }
-    */
 
     /// Creation timestamp as [`core::time::Duration`]
     pub fn creation_time_ms(&self) -> u64 {

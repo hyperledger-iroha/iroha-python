@@ -56,9 +56,8 @@ impl PyAccount {
     }
 
     #[getter]
-    fn get_metadata(&self, _py: Python<'_>) -> PyResult<Py<PyDict>> {
-        //MetadataWrapper(self.0.metadata.clone()).into_py(py)
-        unimplemented!();
+    fn get_metadata(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        super::metadata::to_dict(py, &self.0.metadata)
     }
 }
 

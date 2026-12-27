@@ -1,13 +1,12 @@
+use crate::data_model::metadata;
 use iroha_data_model::domain::NewDomain;
 use iroha_data_model::isi::{Mint, Register, Transfer, Unregister};
 use iroha_data_model::prelude::*;
-use iroha_primitives::numeric::Numeric;
-use pyo3::{exceptions::PyValueError, prelude::*};
+use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 
 use std::str::FromStr;
 
-use crate::data_model::asset::PyAssetType;
-use rust_decimal::{prelude::FromPrimitive, Decimal};
+use crate::data_model::asset::{numeric_value, PyAssetType};
 
 #[derive(Debug, Clone)]
 #[pyclass(name = "Instruction")]
@@ -17,29 +16,31 @@ pub struct PyInstruction(pub InstructionBox);
 impl PyInstruction {
     #[staticmethod]
     /// Create an instruction for registering a new domain.
-    fn register_domain(domain_id: &str) -> PyResult<PyInstruction> {
+    fn register_domain(domain_id: &str, metadata: Option<&PyDict>) -> PyResult<PyInstruction> {
         let new_domain_object = NewDomain {
             id: DomainId::from_str(domain_id).map_err(|e| PyValueError::new_err(e.to_string()))?,
             logo: None,
-            metadata: Default::default(),
+            metadata: metadata::from_dict(metadata)?,
         };
         return Ok(PyInstruction(Register::domain(new_domain_object).into()));
     }
 
     #[staticmethod]
     /// Create an instruction for registering a new account.
-    fn register_account(account_id: &str) -> PyResult<PyInstruction> {
+    fn register_account(account_id: &str, metadata: Option<&PyDict>) -> PyResult<PyInstruction> {
         let new_account_object = Account::new(
             AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?,
-        );
+        )
+        .with_metadata(metadata::from_dict(metadata)?);
         return Ok(PyInstruction(Register::account(new_account_object).into()));
     }
 
     #[staticmethod]
-    /// Create an instruction for registering a new account.
+    /// Register a new asset definition with optional JSON metadata.
     fn register_asset_definition(
         asset_definition_id: &str,
         value_type: PyAssetType,
+        metadata: Option<&PyDict>,
     ) -> PyResult<PyInstruction> {
         let new_definition_object = NewAssetDefinition {
             id: AssetDefinitionId::from_str(asset_definition_id)
@@ -47,11 +48,20 @@ impl PyInstruction {
             type_: value_type.into(),
             mintable: Mintable::Infinitely,
             logo: None,
-            metadata: Metadata::default(),
+            metadata: metadata::from_dict(metadata)?,
         };
         return Ok(PyInstruction(
             Register::asset_definition(new_definition_object).into(),
         ));
+    }
+
+    /// Register a Store asset whose value is a metadata dictionary.
+    #[staticmethod]
+    fn register_store_asset(asset_id: &str, metadata: &PyDict) -> PyResult<Self> {
+        let id =
+            AssetId::from_str(asset_id).map_err(|err| PyValueError::new_err(err.to_string()))?;
+        let asset = Asset::new(id, AssetValue::Store(metadata::from_dict(Some(metadata))?));
+        Ok(Self(Register::asset(asset).into()))
     }
 
     /* TODO(Sam): Replace this with explicit functions.
@@ -89,21 +99,7 @@ impl PyInstruction {
         let from = AssetId::from_str(from).map_err(|e| PyValueError::new_err(e.to_string()))?;
         let to = AccountId::from_str(to).map_err(|e| PyValueError::new_err(e.to_string()))?;
 
-        let value = if let Ok(val) = value.extract::<u32>(py) {
-            Numeric::new(val.into(), 0)
-        } else if let Ok(val) = value.extract::<u128>(py) {
-            Numeric::new(val, 0)
-        } else if let Ok(val) = value.extract::<f64>(py) {
-            let decimal = Decimal::from_f64(val).ok_or(PyValueError::new_err(
-                "float could not be converted into decimal number",
-            ))?;
-            Numeric::new(decimal.mantissa() as u128, decimal.scale())
-        } else {
-            return Err(PyValueError::new_err(format!(
-                "Unrecognised value for asset: {}",
-                value
-            )));
-        };
+        let value = numeric_value(value.as_ref(py))?;
 
         Ok(PyInstruction(
             Transfer::asset_numeric(from, value, to).into(),
@@ -113,22 +109,7 @@ impl PyInstruction {
     #[staticmethod]
     // Mint value to an Asset
     fn mint_asset(py: Python<'_>, value: PyObject, asset_id: &str) -> PyResult<PyInstruction> {
-        let value = if let Ok(val) = value.extract::<u32>(py) {
-            Numeric::new(val.into(), 0)
-        } else if let Ok(val) = value.extract::<u128>(py) {
-            Numeric::new(val, 0)
-        } else if let Ok(val) = value.extract::<f64>(py) {
-            let decimal = Decimal::from_f64(val).ok_or(PyValueError::new_err(
-                "float could not be converted into decimal number",
-            ))?;
-            Numeric::new(decimal.mantissa() as u128, decimal.scale())
-        } else {
-            return Err(PyValueError::new_err(format!(
-                "Unrecognised value for asset: {}",
-                value
-            )));
-        };
-        // TODO(Sam): Add Store variant because it's needed for metadata.
+        let value = numeric_value(value.as_ref(py))?;
 
         Ok(PyInstruction(
             Mint::asset_numeric(

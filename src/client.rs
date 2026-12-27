@@ -1,6 +1,7 @@
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},
     prelude::*,
+    types::PyDict,
 };
 
 use iroha::client::Client as IrohaClient;
@@ -10,8 +11,12 @@ use iroha::config::{BasicAuth, WebLogin};
 use std::num::NonZeroU64;
 use std::str::FromStr;
 
+use crate::data_model::account::PyAccount;
+use crate::data_model::asset::{PyAsset, PyAssetDefinition};
 use crate::data_model::block::*;
 use crate::data_model::crypto::*;
+use crate::data_model::domain::PyDomain;
+use crate::data_model::metadata;
 use crate::data_model::role::*;
 use crate::data_model::tx::*;
 use crate::isi::PyInstruction;
@@ -20,8 +25,6 @@ use iroha_data_model::account::AccountId;
 use iroha_data_model::prelude::*;
 use iroha_data_model::ChainId;
 
-use iroha_data_model::events::pipeline::{BlockEventFilter, TransactionEventFilter};
-
 use iroha_data_model::query;
 
 #[allow(unsafe_code)]
@@ -29,6 +32,21 @@ const DEFAULT_TRANSACTION_TIME_TO_LIVE_MS: NonZeroU64 =
     unsafe { NonZeroU64::new_unchecked(100_000) };
 const DEFAULT_TRANSACTION_STATUS_TIMEOUT_MS: u64 = 15_000;
 const DEFAULT_ADD_TRANSACTION_NONCE: bool = false;
+
+fn instructions(py: Python<'_>, isi: PyObject) -> PyResult<Vec<InstructionBox>> {
+    if let Ok(single) = isi.extract::<PyInstruction>(py) {
+        return Ok(vec![single.0]);
+    }
+    let list = isi.extract::<Vec<PyInstruction>>(py).map_err(|_| {
+        PyValueError::new_err("Expected an Instruction or a sequence of Instructions")
+    })?;
+    if list.is_empty() {
+        return Err(PyValueError::new_err(
+            "At least one instruction is required",
+        ));
+    }
+    Ok(list.into_iter().map(|instruction| instruction.0).collect())
+}
 
 #[pyclass]
 pub struct Client {
@@ -72,63 +90,57 @@ impl Client {
         })
     }
 
-    fn submit_executable(&self, py: Python<'_>, isi: PyObject) -> PyResult<String> {
-        let isi = if let Ok(isi) = isi.extract::<PyInstruction>(py) {
-            vec![isi.0]
-        } else if let Ok(isi) = isi.extract::<Vec<PyInstruction>>(py) {
-            isi.into_iter().map(|isi| isi.0).collect()
-        } else {
-            return Err(PyValueError::new_err(""));
-        };
-        self.client
-            .submit_all(isi)
-            .map(|hash| hash.to_string())
-            .map_err(|e| PyRuntimeError::new_err(format!("Error submitting instruction: {}", e)))
+    /// Return the peer's status counters and uptime in seconds and nanoseconds.
+    fn get_status(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        let status = py
+            .allow_threads(|| self.client.get_status())
+            .map_err(|err| PyRuntimeError::new_err(format!("Status request failed: {err:#}")))?;
+        let result = PyDict::new(py);
+        result.set_item("peers", status.peers)?;
+        result.set_item("blocks", status.blocks)?;
+        result.set_item("txs_approved", status.txs_approved)?;
+        result.set_item("txs_rejected", status.txs_rejected)?;
+        let uptime = PyDict::new(py);
+        uptime.set_item("secs", status.uptime.0.as_secs())?;
+        uptime.set_item("nanos", status.uptime.0.subsec_nanos())?;
+        result.set_item("uptime", uptime)?;
+        result.set_item("view_changes", status.view_changes)?;
+        result.set_item("queue_size", status.queue_size)?;
+        Ok(result.into())
     }
 
-    fn submit_executable_only_success(&self, py: Python<'_>, isi: PyObject) -> PyResult<String> {
-        let isi = if let Ok(isi) = isi.extract::<PyInstruction>(py) {
-            vec![isi.0]
-        } else if let Ok(isi) = isi.extract::<Vec<PyInstruction>>(py) {
-            isi.into_iter().map(|isi| isi.0).collect()
-        } else {
-            return Err(PyValueError::new_err(""));
-        };
+    /// Submit instructions and return the transaction hash without waiting for a block.
+    fn submit_executable(
+        &self,
+        py: Python<'_>,
+        isi: PyObject,
+        metadata: Option<&PyDict>,
+    ) -> PyResult<String> {
+        let instructions = instructions(py, isi)?;
+        let metadata = metadata::from_dict(metadata)?;
+        py.allow_threads(|| self.client.submit_all_with_metadata(instructions, metadata))
+            .map(|hash| hash.to_string())
+            .map_err(|err| {
+                PyRuntimeError::new_err(format!("Transaction submission failed: {err:#}"))
+            })
+    }
 
-        let transaction = self.client.build_transaction(isi, Metadata::default());
-        let hash = transaction.hash();
-        self.client.submit_transaction(&transaction)?;
-
-        let filters = vec![
-            TransactionEventFilter::default().for_hash(hash).into(),
-            PipelineEventFilterBox::from(
-                BlockEventFilter::default().for_status(BlockStatus::Applied),
-            ),
-        ];
-
-        let mut block_height: u64 = 0;
-        for event in self.client.listen_for_events(filters)? {
-            let event = event?;
-            if let EventBox::Pipeline(event) = event {
-                match event {
-                    PipelineEventBox::Transaction(event) => {
-                        if event.status == TransactionStatus::Approved
-                            && event.block_height.is_some()
-                        {
-                            block_height = event.block_height.unwrap().get();
-                        } else {
-                            return Err(PyValueError::new_err("Transaction was not approved."));
-                        }
-                    }
-                    PipelineEventBox::Block(event) => {
-                        if event.header().height.get() == block_height {
-                            return Ok(hash.to_string());
-                        }
-                    }
-                }
-            }
-        }
-        Err(PyValueError::new_err("No events left."))
+    /// Wait for a committed transaction or return the rejection or timeout reason.
+    fn submit_executable_only_success(
+        &self,
+        py: Python<'_>,
+        isi: PyObject,
+        metadata: Option<&PyDict>,
+    ) -> PyResult<String> {
+        let instructions = instructions(py, isi)?;
+        let metadata = metadata::from_dict(metadata)?;
+        // The Rust client starts listening before submission and ignores queued events.
+        py.allow_threads(|| {
+            self.client
+                .submit_all_blocking_with_metadata(instructions, metadata)
+        })
+        .map(|hash| hash.to_string())
+        .map_err(|err| PyRuntimeError::new_err(format!("Transaction confirmation failed: {err:#}")))
     }
 
     fn query_all_domains(&self) -> PyResult<Vec<String>> {
@@ -160,57 +172,45 @@ impl Client {
     }
 
     fn query_all_accounts_in_domain(&self, domain_id: &str) -> PyResult<Vec<String>> {
-        let val = self
-            .client
+        let domain = DomainId::from_str(domain_id)
+            .map_err(|err| PyValueError::new_err(format!("Invalid domain ID: {err}")))?;
+        self.client
             .query(query::account::FindAccounts)
+            .filter_with(|account| account.id.domain.eq(domain))
+            .select_with(|account| account.id)
             .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
-
-        let mut items = Vec::new();
-        for item in val {
-            let string = item.id.to_string();
-            if string.len() > domain_id.len() + 1 {
-                let string = &string[string.len() - domain_id.len() - 1..];
-                if &string[0..1] == "@" && &string[1..] == domain_id {
-                    items.push(item.id.to_string());
-                }
-            }
-        }
-        Ok(items)
+            .map(|ids| ids.iter().map(ToString::to_string).collect())
+            .map_err(|err| PyRuntimeError::new_err(format!("Account query failed: {err:?}")))
     }
 
-    fn query_all_assets(&self) -> PyResult<Vec<String>> {
-        let val = self
-            .client
-            .query(query::asset::FindAssets)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
-
-        let mut items = Vec::new();
-        for item in val {
-            items.push(item.id.to_string());
-        }
-        Ok(items)
+    /// Request only asset IDs. No asset balances or Store values are needed here.
+    fn query_all_assets(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        py.allow_threads(|| {
+            self.client
+                .query(query::asset::FindAssets)
+                .select_with(|asset| asset.id)
+                .execute_all()
+        })
+        .map(|ids| ids.iter().map(ToString::to_string).collect())
+        .map_err(|err| PyRuntimeError::new_err(format!("Asset ID query failed: {err:?}")))
     }
 
-    fn query_all_assets_owned_by_account(&self, account_id: &str) -> PyResult<Vec<String>> {
-        let val = self
-            .client
-            .query(query::asset::FindAssets)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
-
-        let mut items = Vec::new();
-        for item in val {
-            let string = item.id.to_string();
-            if string.len() > account_id.len() + 1 {
-                let string = &string[string.len() - account_id.len() - 1..];
-                if &string[0..1] == "#" && &string[1..] == account_id {
-                    items.push(item.id.to_string());
-                }
-            }
-        }
-        Ok(items)
+    fn query_all_assets_owned_by_account(
+        &self,
+        py: Python<'_>,
+        account_id: &str,
+    ) -> PyResult<Vec<String>> {
+        let account = AccountId::from_str(account_id)
+            .map_err(|err| PyValueError::new_err(format!("Invalid account ID: {err}")))?;
+        py.allow_threads(|| {
+            self.client
+                .query(query::asset::FindAssets)
+                .filter_with(|asset| asset.id.account.eq(account))
+                .select_with(|asset| asset.id)
+                .execute_all()
+        })
+        .map(|ids| ids.iter().map(ToString::to_string).collect())
+        .map_err(|err| PyRuntimeError::new_err(format!("Account asset ID query failed: {err:?}")))
     }
 
     fn query_all_asset_definitions(&self) -> PyResult<Vec<String>> {
@@ -225,6 +225,56 @@ impl Client {
             items.push(item.id.to_string());
         }
         Ok(items)
+    }
+
+    /// Return the full domain record, including its metadata or value.
+    fn query_domain(&self, domain_id: &str) -> PyResult<PyDomain> {
+        let id = DomainId::from_str(domain_id)
+            .map_err(|err| PyValueError::new_err(format!("Invalid domain ID: {err}")))?;
+        self.client
+            .query(query::domain::FindDomains)
+            .filter_with(|item| item.id.eq(id))
+            .execute_single()
+            .map(Into::into)
+            .map_err(|err| PyRuntimeError::new_err(format!("Domain query failed: {err:?}")))
+    }
+
+    /// Return the full account record, including its metadata or value.
+    fn query_account(&self, account_id: &str) -> PyResult<PyAccount> {
+        let id = AccountId::from_str(account_id)
+            .map_err(|err| PyValueError::new_err(format!("Invalid account ID: {err}")))?;
+        self.client
+            .query(query::account::FindAccounts)
+            .filter_with(|item| item.id.eq(id))
+            .execute_single()
+            .map(Into::into)
+            .map_err(|err| PyRuntimeError::new_err(format!("Account query failed: {err:?}")))
+    }
+
+    /// Return the full asset definition record, including its metadata or value.
+    fn query_asset_definition(&self, asset_definition_id: &str) -> PyResult<PyAssetDefinition> {
+        let id = AssetDefinitionId::from_str(asset_definition_id)
+            .map_err(|err| PyValueError::new_err(format!("Invalid asset definition ID: {err}")))?;
+        self.client
+            .query(query::asset::FindAssetsDefinitions)
+            .filter_with(|item| item.id.eq(id))
+            .execute_single()
+            .map(Into::into)
+            .map_err(|err| {
+                PyRuntimeError::new_err(format!("AssetDefinition query failed: {err:?}"))
+            })
+    }
+
+    /// Return the full asset record, including its metadata or value.
+    fn query_asset(&self, asset_id: &str) -> PyResult<PyAsset> {
+        let id = AssetId::from_str(asset_id)
+            .map_err(|err| PyValueError::new_err(format!("Invalid asset ID: {err}")))?;
+        self.client
+            .query(query::asset::FindAssets)
+            .filter_with(|item| item.id.eq(id))
+            .execute_single()
+            .map(Into::into)
+            .map_err(|err| PyRuntimeError::new_err(format!("Asset query failed: {err:?}")))
     }
 
     fn query_all_block_headers(&self) -> PyResult<Vec<PyBlockHeader>> {
@@ -330,9 +380,7 @@ impl Client {
             .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
 
         for item in val {
-            if item.value.hash()
-                == HashOf::from_untyped_unchecked(Hash::prehashed(tx_hash))
-            {
+            if item.value.hash() == HashOf::from_untyped_unchecked(Hash::prehashed(tx_hash)) {
                 return Ok(item.into());
             }
         }

@@ -35,23 +35,37 @@ jobs:
       - name: Set toolchain
         run: rustup default ${{ env.TOOLCHAIN_VER }}
       - name: Build irohad
-        run: cd iroha_daemon && cargo build --release && mkdir target/debug -p && cp target/release/irohad target/debug/irohad && cp target/release/iroha target/debug/iroha
+        working-directory: iroha_daemon
+        run: |
+          cargo build --locked --release
+          mkdir -p target/debug
+          cp target/release/{irohad,iroha} target/debug/
       - name: Build kagami
-        run: cd iroha_daemon && cargo build --bin kagami
+        working-directory: iroha_daemon
+        run: cargo build --locked --bin kagami
       - name: Build default executor
-        run: cd iroha_daemon && cargo run --release --bin iroha_wasm_builder -- build ./wasm/libs/default_executor --optimize --out-file ./defaults/executor.wasm
-      - name: Maturin build and Run tests
-        run: bash -c "  pip install maturin &&
-                        maturin build &&
-                        cd iroha_daemon && scripts/test_env.py setup && cd .. &&
-                        python -m venv .venv &&
-                        source .venv/bin/activate &&
-                        pip install pytest faker allure-pytest pytest-cov &&
-                        pip install --break-system-packages target/wheels/iroha2-*.whl &&
-                        python -m pytest --cov=. --cov-report xml:coverage-reports/coverage.xml tests/"
+        working-directory: iroha_daemon
+        run: |
+          # The executor is a separate workspace. Seed its dependency resolution
+          # with the peer's pins so its nightly can read the selected manifests.
+          cp Cargo.lock wasm/Cargo.lock
+          cargo run --locked --release --bin iroha_wasm_builder -- build ./wasm/libs/default_executor --optimize --out-file ./defaults/executor.wasm
+      - name: Build and install the Python SDK
+        run: |
+          python -m venv .venv
+          .venv/bin/python -m pip install 'maturin>=1.3,<2' pytest faker allure-pytest pytest-cov
+          .venv/bin/maturin build --locked --interpreter .venv/bin/python --out "$RUNNER_TEMP/iroha-wheels"
+          .venv/bin/python -m pip install "$RUNNER_TEMP"/iroha-wheels/iroha2-*.whl
+      - name: Set up the network
+        id: network
+        working-directory: iroha_daemon
+        run: python scripts/test_env.py setup
+      - name: Run tests
+        run: .venv/bin/python -m pytest --cov=. --cov-report xml:coverage-reports/coverage.xml tests/
       - name: Tear down the network
-        if: always()
-        run: cd iroha_daemon && scripts/test_env.py cleanup
+        if: always() && steps.network.outcome == 'success'
+        working-directory: iroha_daemon
+        run: python scripts/test_env.py cleanup
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
         with:

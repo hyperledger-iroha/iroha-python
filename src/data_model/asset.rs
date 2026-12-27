@@ -6,7 +6,11 @@ use iroha_data_model::asset::{
 };
 use iroha_primitives::numeric::{Numeric, NumericSpec};
 
-use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
+use pyo3::{
+    exceptions::{PyTypeError, PyValueError},
+    prelude::*,
+    types::PyDict,
+};
 
 use super::account::PyAccountId;
 use crate::{data_model::PyMirror, mirror_fieldless_enum, mirror_struct};
@@ -103,19 +107,49 @@ impl PyAssetDefinition {
     }
 }
 
+fn definition_type(value: &PyAny) -> PyResult<AssetType> {
+    if let Ok(typed) = value.extract::<PyAssetType>() {
+        return Ok(typed.into());
+    }
+    let text = value
+        .extract::<&str>()
+        .map_err(|_| PyTypeError::new_err("value_type must be an AssetType or a string"))?;
+    match text {
+        "q" => Ok(AssetType::Numeric(NumericSpec::integer())),
+        _ => text.parse().map_err(|_| {
+            PyValueError::new_err(
+                "Invalid value_type. Expected q, Numeric, Numeric(scale) or Store",
+            )
+        }),
+    }
+}
+
+fn definition_mintability(value: &PyAny) -> PyResult<Mintable> {
+    if let Ok(typed) = value.extract::<PyMintable>() {
+        return Ok(typed.into());
+    }
+    match value.extract::<bool>() {
+        Ok(true) => Ok(Mintable::Infinitely),
+        Ok(false) => Ok(Mintable::Not),
+        Err(_) => Err(PyTypeError::new_err("mintable must be a Mintable or bool")),
+    }
+}
+
 mirror_struct! {
-    /// Class for registering a new AssetDefinition
+    /// Define an integer quantity with unlimited minting by default.
+    /// value_type accepts an AssetType or "q", "Numeric", "Numeric(scale)" or "Store".
+    /// mintable accepts True, False or a Mintable member, including Mintable.ONCE.
     NewAssetDefinition
 }
 
 #[pymethods]
 impl PyNewAssetDefinition {
     #[new]
-    fn new(
+    pub(crate) fn new(
         py: Python<'_>,
         id: PyObject,
-        value_type: PyAssetType,
-        mintable: Option<PyMintable>,
+        value_type: Option<&PyAny>,
+        mintable: Option<&PyAny>,
         logo: Option<String>,
         metadata: Option<&PyDict>,
     ) -> PyResult<Self> {
@@ -130,9 +164,13 @@ impl PyNewAssetDefinition {
                 "Invalid AssetDefinition id, expected AssetDefinitionId or a string",
             ));
         };
-        let mut new_definition = AssetDefinition::new(id, value_type.into());
+        let value_type = value_type
+            .map(definition_type)
+            .transpose()?
+            .unwrap_or_else(|| AssetType::Numeric(NumericSpec::integer()));
+        let mut new_definition = AssetDefinition::new(id, value_type);
         if let Some(mintable) = mintable {
-            new_definition.mintable = mintable.into();
+            new_definition.mintable = definition_mintability(mintable)?;
         }
         if let Some(logo) = logo {
             let logo = logo
@@ -172,8 +210,9 @@ impl PyNewAssetDefinition {
     }
 
     #[setter]
-    fn set_type(&mut self, new: PyAssetType) -> () {
-        self.0.type_ = new.into();
+    fn set_type(&mut self, new: &PyAny) -> PyResult<()> {
+        self.0.type_ = definition_type(new)?;
+        Ok(())
     }
 
     #[getter]
@@ -182,8 +221,9 @@ impl PyNewAssetDefinition {
     }
 
     #[setter]
-    fn set_mintable(&mut self, new: PyAssetType) -> () {
-        self.0.type_ = new.into();
+    fn set_mintable(&mut self, new: &PyAny) -> PyResult<()> {
+        self.0.mintable = definition_mintability(new)?;
+        Ok(())
     }
 
     #[getter]
@@ -193,12 +233,12 @@ impl PyNewAssetDefinition {
 
     #[setter]
     fn set_logo(&mut self, new: Option<String>) -> PyResult<()> {
-        if let Some(path) = new {
-            self.0.logo = Some(
+        self.0.logo = new
+            .map(|path| {
                 path.parse()
-                    .map_err(|e| PyValueError::new_err(format!("Malformed IPFS path: {e}")))?,
-            )
-        }
+                    .map_err(|e| PyValueError::new_err(format!("Malformed IPFS path: {e}")))
+            })
+            .transpose()?;
         Ok(())
     }
 }

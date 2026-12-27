@@ -6,7 +6,7 @@ use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
 
 use std::str::FromStr;
 
-use crate::data_model::asset::{numeric_value, PyAssetType};
+use crate::data_model::asset::{numeric_value, PyNewAssetDefinition};
 
 #[derive(Debug, Clone)]
 #[pyclass(name = "Instruction")]
@@ -35,24 +35,27 @@ impl PyInstruction {
         return Ok(PyInstruction(Register::account(new_account_object).into()));
     }
 
+    /// Register a definition with the same type and mintability options as NewAssetDefinition.
     #[staticmethod]
-    /// Register a new asset definition with optional JSON metadata.
+    #[pyo3(signature = (asset_definition_id, value_type=None, metadata=None, *, mintable=None))]
     fn register_asset_definition(
-        asset_definition_id: &str,
-        value_type: PyAssetType,
+        py: Python<'_>,
+        asset_definition_id: PyObject,
+        value_type: Option<&PyAny>,
         metadata: Option<&PyDict>,
+        mintable: Option<&PyAny>,
     ) -> PyResult<PyInstruction> {
-        let new_definition_object = NewAssetDefinition {
-            id: AssetDefinitionId::from_str(asset_definition_id)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
-            type_: value_type.into(),
-            mintable: Mintable::Infinitely,
-            logo: None,
-            metadata: metadata::from_dict(metadata)?,
-        };
-        return Ok(PyInstruction(
-            Register::asset_definition(new_definition_object).into(),
-        ));
+        let definition = PyNewAssetDefinition::new(
+            py,
+            asset_definition_id,
+            value_type,
+            mintable,
+            None,
+            metadata,
+        )?;
+        Ok(PyInstruction(
+            Register::asset_definition(definition.0).into(),
+        ))
     }
 
     /// Register a Store asset whose value is a metadata dictionary.

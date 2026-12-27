@@ -5,7 +5,7 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from threading import Thread
 
 import pytest
-from iroha2 import Client, Instruction, SignedTransaction
+from iroha2 import AssetType, Client, Instruction, Mintable, SignedTransaction
 
 from tests import account_id, chain_id, key_pair, password, web_login
 
@@ -77,6 +77,34 @@ def test_status():
             "queue_size": 7,
         }
     assert requests == [("GET", "/status", b"")]
+
+
+def test_signed_asset_definition_options():
+    register = Instruction.register_asset_definition
+    asset = "coins#wonderland"
+    metadata = {"label": "hello"}
+    instructions = [
+        register(asset),
+        register(asset, value_type="q", mintable=True),
+        register(asset, AssetType.numeric_fractional(0)),
+        register(asset, "Numeric(2)", metadata, mintable=Mintable.ONCE),
+        register(asset, "Store", metadata, mintable=False),
+        register(asset, AssetType.store(), metadata),
+    ]
+    with endpoint(b"") as (client, requests):
+        for instruction in instructions:
+            client.submit_executable(instruction)
+
+    # In the signed RC1.5 instruction, the name precedes the SCALE asset type,
+    # mintability, optional logo and definition metadata. Avoid signing timestamps.
+    frames = [body.split(b"\x28wonderland\x14coins", 1)[1] for _, _, body in requests]
+    assert len(frames) == len(instructions)
+    assert frames[0] == frames[1] == frames[2]
+    assert frames[0].startswith(bytes.fromhex("00 01 00000000 00 00 00"))
+    encoded_map = b'\x04\x14label\x1c"hello"'
+    assert frames[3].startswith(bytes.fromhex("00 01 02000000 01 00") + encoded_map)
+    assert frames[4].startswith(bytes.fromhex("01 02 00") + encoded_map)
+    assert frames[5].startswith(bytes.fromhex("01 00 00") + encoded_map)
 
 
 def test_signed_metadata():

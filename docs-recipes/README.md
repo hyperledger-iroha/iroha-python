@@ -46,6 +46,28 @@ Give it a text file containing a JSON object with `account_id`, `api_url` and
 runtime. The API URL must end in a slash. The signer needs permission to
 register the objects used in the examples.
 
+## Define an asset with Python arguments
+
+Both `NewAssetDefinition` and `Instruction.register_asset_definition` accept
+a string ID or an `AssetDefinitionId`. The default is an integer quantity
+(`"q"`, equivalent to `"Numeric(0)"`) that can be minted repeatedly.
+
+```python
+from iroha2 import Instruction, Mintable, NewAssetDefinition
+
+units = NewAssetDefinition("units#wonderland", value_type="q", mintable=True)
+register = Instruction.register_asset_definition(
+    "points#wonderland", value_type="Numeric(2)", mintable=Mintable.ONCE
+)
+```
+
+Use `"Numeric"` for an unconstrained scale, `"Numeric(2)"` for up to two
+decimal places or `"Store"` for a metadata map. The existing `AssetType`
+constructors also work. Set `mintable=False` to prohibit minting entirely,
+or pass `Mintable.ONCE` to allow one mint. In the instruction helper,
+`mintable` is a keyword-only argument. The third positional argument remains
+the metadata dictionary. Creating the instruction sends no transaction.
+
 ## Mint and transfer units
 
 ```sh

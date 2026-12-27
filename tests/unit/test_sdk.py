@@ -14,6 +14,7 @@ from iroha2 import (
     AssetType,
     Client,
     Instruction,
+    Mintable,
     NewAssetDefinition,
 )
 
@@ -24,6 +25,77 @@ ASSET_ID = AssetId(
     AccountId("wonderland", key_pair.public_key),
 )
 ASSET = f"apple##{account_id}"
+
+
+def test_asset_definition_defaults():
+    definition = NewAssetDefinition("apple#wonderland")
+    assert repr(definition.type) == repr(AssetType.numeric_fractional(0))
+    assert definition.mintable == Mintable.INFINITELY
+    assert definition.logo is None
+    assert definition.metadata == {}
+
+
+@pytest.mark.parametrize(
+    ("shorthand", "typed"),
+    [
+        ("q", AssetType.numeric_fractional(0)),
+        ("Numeric", AssetType.numeric_unconstrained()),
+        ("Numeric(2)", AssetType.numeric_fractional(2)),
+        ("Store", AssetType.store()),
+    ],
+)
+def test_asset_definition_keywords(shorthand, typed):
+    key = AssetDefinitionId("apple", "wonderland")
+    definition = NewAssetDefinition(key, value_type=shorthand, mintable=True)
+    assert str(definition.id) == "apple#wonderland"
+    assert repr(definition.type) == repr(typed)
+    assert definition.mintable == Mintable.INFINITELY
+    definition.mintable = False
+    assert definition.mintable == Mintable.NOT
+    assert repr(definition.type) == repr(typed)
+    definition.mintable = Mintable.ONCE
+    assert definition.mintable == Mintable.ONCE
+    definition.type = "Numeric"
+    assert repr(definition.type) == repr(AssetType.numeric_unconstrained())
+    definition.type = typed
+    assert repr(definition.type) == repr(typed)
+    assert definition.mintable == Mintable.ONCE
+
+
+def test_asset_definition_typed_arguments_and_logo():
+    logo = "/ipfs/SomeFolder/SomeImage"
+    definition = NewAssetDefinition(
+        "apple#wonderland", AssetType.store(), Mintable.ONCE, logo, {"label": "fruit"}
+    )
+    assert definition.mintable == Mintable.ONCE
+    assert definition.metadata == {"label": "fruit"}
+    with pytest.raises(ValueError, match="IPFS"):
+        definition.logo = "/invalid/root"
+    assert definition.logo == logo
+    definition.logo = None
+    assert definition.logo is None
+
+
+@pytest.mark.parametrize(
+    ("keyword", "invalid", "error"),
+    [
+        ("value_type", "Numeric(-1)", ValueError),
+        ("value_type", "Quantity", ValueError),
+        ("value_type", False, TypeError),
+        ("mintable", 1, TypeError),
+        ("mintable", "false", TypeError),
+        ("mintable", AssetType.store(), TypeError),
+    ],
+)
+def test_invalid_asset_definition_options(keyword, invalid, error):
+    for create in (NewAssetDefinition, Instruction.register_asset_definition):
+        with pytest.raises(error, match=keyword):
+            create("apple#wonderland", **{keyword: invalid})
+    definition = NewAssetDefinition("apple#wonderland", "Numeric(2)", Mintable.ONCE)
+    with pytest.raises(error, match=keyword):
+        setattr(definition, "type" if keyword == "value_type" else keyword, invalid)
+    assert definition.mintable == Mintable.ONCE
+    assert repr(definition.type) == repr(AssetType.numeric_fractional(2))
 
 
 def test_metadata_round_trip():

@@ -12,6 +12,7 @@ pub(crate) fn from_dict(values: Option<&PyDict>) -> PyResult<Metadata> {
     let json = py.import("json")?;
     let options = PyDict::new(py);
     options.set_item("allow_nan", false)?;
+    options.set_item("sort_keys", true)?;
     for (key, value) in values.iter() {
         let key = key
             .extract::<&str>()?
@@ -21,8 +22,15 @@ pub(crate) fn from_dict(values: Option<&PyDict>) -> PyResult<Metadata> {
         let entry = encoded.extract::<&str>()?.parse::<Json>().map_err(|err| {
             PyValueError::new_err(format!("Invalid metadata value for {key}: {err}"))
         })?;
-        // Reject silent JSON conversions, e.g. numeric object keys or a rounded large integer.
-        if !json.call_method1("loads", (entry.get(),))?.eq(value)? {
+        // Python considers some large integers equal to their floating-point
+        // conversion. Compare sorted JSON as well to preserve number types,
+        // while retaining the value check for tuples and non-string object keys.
+        let restored = json.call_method1("loads", (entry.get(),))?;
+        if !restored.eq(value)?
+            || !json
+                .call_method("dumps", (restored,), Some(options))?
+                .eq(encoded)?
+        {
             return Err(PyValueError::new_err(format!(
                 "Metadata value for {key} cannot be represented losslessly as JSON"
             )));

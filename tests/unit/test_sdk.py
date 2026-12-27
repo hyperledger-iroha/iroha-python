@@ -98,6 +98,14 @@ def test_invalid_asset_definition_options(keyword, invalid, error):
     assert repr(definition.type) == repr(AssetType.numeric_fractional(2))
 
 
+def test_metadata_preserves_number_types_and_object_order_independence():
+    values = {"numbers": {"z": [2**64 - 1, -(2**63)], "a": [4.0, 4]}}
+    restored = Asset(ASSET_ID, values).value
+    assert restored == values
+    assert all(type(value) is int for value in restored["numbers"]["z"])
+    assert [type(value) for value in restored["numbers"]["a"]] == [float, int]
+
+
 def test_metadata_round_trip():
     data = {"label": "true", "tags": ["絵", False, None, {"value": 1.25}]}
     definition = NewAssetDefinition(
@@ -124,6 +132,9 @@ def test_metadata_round_trip():
         {"nan": float("nan")},
         {"nested": {1: "non-string key"}},
         {"oversized": (2**200) + 1},
+        {"unsigned": 2**64},
+        {"signed": -(2**64)},
+        {"nested": [{"large": 2**80}]},
         {"unsupported": object()},
     ],
 )

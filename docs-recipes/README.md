@@ -125,7 +125,10 @@ python -m pytest tests/test_recipes.py
 [The certificate example](5.1.asset-metadata.py) puts the issuer and field
 names on the asset definition. An individual Store asset holds a title, year
 and loan status. A separate dictionary on the signed transaction records the
-purpose. Use string keys and JSON values. Every read returns a copy, so editing
+purpose. Use string keys and JSON values. Integer values must be between
+`-(2**63)` and `2**64 - 1`, inclusive, even inside nested objects or lists.
+The SDK rejects larger magnitudes to avoid converting integers to floats.
+Every read returns a copy, so editing
 a returned dictionary does not change the ledger. Metadata is visible to
 readers of the relevant record. Keep credentials out of it.
 

@@ -9,18 +9,8 @@ asset IDs, which have the same encoding in RC1.5 and RC2.0.
 
 ## Build and check the installed wheel
 
-From this repository's root, with Python 3.12 and Rust 1.88.0 installed, run
-
-```sh
-python3.12 -m venv .venv
-. .venv/bin/activate
-python -m pip install 'maturin>=1.7,<2' pytest faker allure-pytest
-out="$(mktemp -d)"
-RUSTUP_TOOLCHAIN=1.88.0 maturin build --locked --interpreter python --out "$out"
-python -m pip install "$out"/iroha2-*.whl
-python -c 'from importlib.metadata import version; print(version("iroha2"))'
-python -m pytest tests/unit
-```
+Follow the [build and install instructions](../README.md#build-and-install-the-sdk)
+to create a virtual environment, build the locked wheel and run the unit tests.
 
 The unit tests use a local HTTP fixture. To run the following recipes, start a
 disposable matching Iroha network with its default genesis and Torii at

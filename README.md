@@ -2,34 +2,30 @@
 
 Python library for Hyperledger Iroha 2.
 
-## Version
+## Build and install the SDK
 
-If you are using the latest iroha release, iroha2 MVP, then you should use the `main` branch. If you are using rc20 then you should use the 'stable' branch.
+This checkout targets Iroha **2.0.0-rc.1.5**. Its Python distribution is
+`iroha2` version `2.0.0rc1.post5`. Build with the checked-in `Cargo.lock` so
+all Iroha crates use the same revision.
 
-## Install
-
-To build, use the nightly-2024-09-09 version of the rust toolchain. Set it as the default before executing the build steps. TODO, complete list of dependencies.
+From the repository root, with Python 3.12 and a rustup installation of
+Rust 1.88.0, run the following in a POSIX shell.
 
 ```sh
-maturin build
-pip install --break-system-packages target/wheels/iroha-0.1.0-cp312-cp312-manylinux_2_34_x86_64.whl
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install 'maturin>=1.7,<2' pytest faker allure-pytest
+out="$(mktemp -d)"
+RUSTUP_TOOLCHAIN=1.88.0 maturin build --locked --interpreter python --out "$out"
+python -m pip install "$out"/iroha2-*.whl
+python -c 'from importlib.metadata import version; import iroha2; print(version("iroha2"))'
+python -m pytest tests/unit
 ```
 
-The exact path to the .whl file may vary. After an installation, do a small test to check the installation was successful. Normally, this test will display the library's contents:
-
-```
-python -c "import iroha2; print(dir(iroha2))"
-['Account', 'AccountId', 'Asset', 'AssetDefinition', 'AssetDefinitionId', 'AssetId', 'AssetType', 'BlockHeader', 'Client', 'CommittedTransaction', 'DomainId', 'Instruction', 'KeyPair', 'Mintable', 'NewAssetDefinition', 'PrivateKey', 'PublicKey', 'Role', 'SignedTransaction', '__all__', '__builtins__', '__cached__', '__doc__', '__file__', '__loader__', '__name__', '__package__', '__path__', '__spec__', 'hash', 'iroha2']
-```
-
-If there was no error, you should be able to use iroha-python library.
-You may also see an error that ends like this:
-
-```
-ModuleNotFoundError: No module named 'iroha2'
-```
-
-This means that the pip install did not work properly.
+Using a fresh output directory selects the wheel for your interpreter and
+platform. The unit tests use a local HTTP fixture and need no running peer.
+See the [Python recipes](docs-recipes/README.md) for client configuration,
+asset transfers and metadata examples.
 
 ## Changing a built-in chain parameter
 
@@ -58,10 +54,17 @@ unsigned 64-bit integer. Booleans and floating-point values are rejected.
 The peer checks authority and applies its own validation rules. Custom
 executor-defined parameters are outside this API.
 
-## Running the tests
+## Run integration tests
 
-Running the tests requires you to have a running local test network of iroha. In the main iroha repository you must run 'scripts/test_env.py setup'. Then you can run the following command to run the python library test suite.
+Use a disposable Iroha 2.0.0-rc.1.5 network with the default test genesis
+and Torii at `http://127.0.0.1:8080/`. The [test account](tests/__init__.py)
+is public. The [CI workflow](.github/workflows/pr-pytests.yml) shows how to
+build the matching peer and start the test network. The peer build uses
+its own pinned Rust toolchain.
+
+With the virtual environment above active, run the full suite from this
+repository's root.
 
 ```sh
-poetry run python -m pytest tests/
+python -m pytest tests/
 ```

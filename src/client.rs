@@ -291,18 +291,10 @@ impl Client {
         Ok(items)
     }
 
-    fn query_all_roles(&self) -> PyResult<Vec<PyRole>> {
-        let val = self
-            .client
-            .query(query::role::FindRoles)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
-
-        let mut items = Vec::new();
-        for item in val {
-            items.push(item.into());
-        }
-        Ok(items)
+    fn query_all_roles(&self, py: Python<'_>) -> PyResult<Vec<PyRole>> {
+        py.allow_threads(|| self.client.query(query::role::FindRoles).execute_all())
+            .map(|roles| roles.into_iter().map(PyRole).collect())
+            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))
     }
 
     fn query_all_role_ids(&self) -> PyResult<Vec<String>> {
@@ -317,6 +309,23 @@ impl Client {
             items.push(item.to_string());
         }
         Ok(items)
+    }
+
+    /// Direct grants only. Inspect the account's roles for inherited permissions.
+    fn query_all_permissions_of_account(
+        &self,
+        py: Python<'_>,
+        account_id: &str,
+    ) -> PyResult<Vec<PyPermission>> {
+        let id =
+            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        py.allow_threads(|| {
+            self.client
+                .query(query::permission::FindPermissionsByAccountId { id })
+                .execute_all()
+        })
+        .map(|items| items.into_iter().map(PyPermission).collect())
+        .map_err(|e| PyRuntimeError::new_err(format!("Account permission query failed: {e:?}")))
     }
 
     fn query_all_roles_of_account(&self, account_id: &str) -> PyResult<Vec<String>> {

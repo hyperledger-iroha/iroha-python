@@ -14,6 +14,23 @@ use std::{num::NonZeroU64, str::FromStr};
 
 use crate::data_model::asset::{numeric_value, PyNewAssetDefinition};
 
+// Use the same (name, JSON text) token format as register_role. The RC1 Json
+// conversion can turn malformed JSON into a string, so verify the encoded value.
+fn permission_token(py: Python<'_>, (name, payload): (&str, &str)) -> PyResult<Permission> {
+    if name.trim().is_empty() {
+        return Err(PyValueError::new_err("Permission name must not be empty"));
+    }
+    let loads = py.import("json")?.getattr("loads")?;
+    let value = loads.call1((payload,))?;
+    let permission = Permission::new(name.to_owned(), payload);
+    if !loads.call1((permission.payload().get(),))?.eq(value)? {
+        return Err(PyValueError::new_err(
+            "Permission payload cannot be represented losslessly as JSON",
+        ));
+    }
+    Ok(permission)
+}
+
 #[derive(Debug, Clone)]
 #[pyclass(name = "Instruction")]
 pub struct PyInstruction(pub InstructionBox);
@@ -176,8 +193,9 @@ impl PyInstruction {
     }
 
     #[staticmethod]
-    /// Create an instruction for registering a new role.
+    /// Register a role with (permission name, JSON text) pairs.
     fn register_role(
+        py: Python<'_>,
         role_id: &str,
         grant_to_account_id: &str,
         permission_tokens: Vec<(&str, &str)>,
@@ -187,15 +205,12 @@ impl PyInstruction {
             AccountId::from_str(grant_to_account_id)
                 .map_err(|e| PyValueError::new_err(e.to_string()))?,
         );
-        for (definition_id, json_string) in permission_tokens {
-            role = role.add_permission(Permission::new(
-                iroha_schema::Ident::from_str(definition_id)
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
-                json_string,
-            ));
+        for token in permission_tokens {
+            role = role.add_permission(permission_token(py, token)?);
         }
-        return Ok(PyInstruction(Register::role(role).into()));
+        Ok(Self(Register::role(role).into()))
     }
+
     #[staticmethod]
     /// Create an instruction for unregistering a role.
     fn unregister_role(role_id: &str) -> PyResult<PyInstruction> {
@@ -217,6 +232,69 @@ impl PyInstruction {
             )
             .into(),
         ));
+    }
+
+    #[staticmethod]
+    /// Remove a role assignment without deleting the role.
+    fn revoke_role(role_id: &str, account_id: &str) -> PyResult<Self> {
+        let role = RoleId::from_str(role_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let account =
+            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self(Revoke::account_role(role, account).into()))
+    }
+
+    #[staticmethod]
+    /// Grant a (permission name, JSON text) pair directly to an account.
+    fn grant_permission(
+        py: Python<'_>,
+        permission: (&str, &str),
+        account_id: &str,
+    ) -> PyResult<Self> {
+        let account =
+            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self(
+            Grant::account_permission(permission_token(py, permission)?, account).into(),
+        ))
+    }
+
+    #[staticmethod]
+    /// Revoke a direct grant. Role membership is unaffected.
+    fn revoke_permission(
+        py: Python<'_>,
+        permission: (&str, &str),
+        account_id: &str,
+    ) -> PyResult<Self> {
+        let account =
+            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self(
+            Revoke::account_permission(permission_token(py, permission)?, account).into(),
+        ))
+    }
+
+    #[staticmethod]
+    /// Add a (permission name, JSON text) pair to a role.
+    fn grant_role_permission(
+        py: Python<'_>,
+        permission: (&str, &str),
+        role_id: &str,
+    ) -> PyResult<Self> {
+        let role = RoleId::from_str(role_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self(
+            Grant::role_permission(permission_token(py, permission)?, role).into(),
+        ))
+    }
+
+    #[staticmethod]
+    /// Remove a permission from a role without changing membership.
+    fn revoke_role_permission(
+        py: Python<'_>,
+        permission: (&str, &str),
+        role_id: &str,
+    ) -> PyResult<Self> {
+        let role = RoleId::from_str(role_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        Ok(Self(
+            Revoke::role_permission(permission_token(py, permission)?, role).into(),
+        ))
     }
 }
 

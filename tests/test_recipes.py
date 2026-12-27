@@ -1,5 +1,6 @@
 """Exercise the documented examples on the disposable integration network."""
 
+import json
 from pathlib import Path
 from runpy import run_path
 
@@ -42,3 +43,14 @@ def test_transfer_recipe():
     assert {source, destination}.issubset(client.query_all_assets())
     assert client.query_all_assets_owned_by_account(recipient) == [destination]
     assert source in client.query_all_assets_owned_by_account(account_id)
+
+
+def test_temporary_grant_recipe():
+    recipe = run_path(str(RECIPES / "7.access-control.py"))
+    recipient, granted, remaining = recipe["temporary_grant"](
+        client, KeyPair.random().public_key
+    )
+    (permission,) = granted
+    assert permission.name == "CanRegisterAccount"
+    assert json.loads(permission.payload) == {"domain": recipient.split("@")[1]}
+    assert remaining == []

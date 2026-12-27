@@ -91,3 +91,52 @@ readers of the relevant record. Keep credentials out of it.
 
 The [integration tests](../tests/test_recipes.py) check ownership, balances,
 registration metadata, the stored record and the transaction receipt.
+
+## Inspect and revoke permissions
+
+Run the [access control example](7.access-control.py) on the disposable
+network.
+
+```sh
+PYTHONPATH=. python docs-recipes/7.access-control.py
+```
+
+The signer creates a new domain and a recipient there. It delegates
+`CanRegisterAccount` in that domain, reads the recipient's direct grants,
+and revokes the grant. The second query should return an empty list.
+A grant or revocation must be authorized by the network's executor.
+The default RC1.5 executor allows the domain owner to make these changes.
+
+Permission instructions take a pair of the permission name and JSON text,
+such as `("CanRegisterAccount", json.dumps({"domain": domain}))`.
+Use `"null"` for a JSON null payload. The SDK checks the JSON and leaves
+permission names, payload schemas and authorization to the executor.
+A queried `Permission` exposes the pair as `(p.name, p.payload)`. Use
+`json.loads(p.payload)` to read the value.
+
+`query_all_permissions_of_account` returns direct grants only. To inspect
+role-based access on a configured client, run the following for an existing
+`account_id`.
+
+```python
+role_ids = set(client.query_all_roles_of_account(account_id))
+for role in client.query_all_roles():
+    if role.role_id in role_ids:
+        print(role.role_id, [(p.name, p.payload) for p in role.permissions])
+```
+
+Use `Instruction.register_role(role_id, owner_id, [permission])` to create
+a role. The default executor requires
+`CanManageRoles` for this. Use `grant_role` or `revoke_role` with
+`(role_id, account_id)` to change membership. Use `grant_role_permission`
+or `revoke_role_permission` with `(permission, role_id)` to change what the
+role grants to all members. Submit each instruction through
+`client.submit_executable_only_success` and query again to check the result.
+Revoking a direct grant leaves role assignments and ownership unchanged.
+
+## Multisignature accounts
+
+This Python SDK has no high-level API for multisignature proposals or
+approvals. The [RC1.5 CLI guide](https://github.com/hyperledger-iroha/iroha/blob/v2.0.0-rc.1.5/crates/iroha_cli/docs/multisig.md)
+covers registration, proposals, approval and the account key warning for
+that release. Role membership alone does not set a signature quorum.

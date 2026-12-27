@@ -25,7 +25,7 @@ python -m pytest tests/unit
 Using a fresh output directory selects the wheel for your interpreter and
 platform. The unit tests use a local HTTP fixture and need no running peer.
 See the [Python recipes](docs-recipes/README.md) for client configuration,
-asset transfers and metadata examples.
+asset transfers, metadata and [access control](docs-recipes/README.md#inspect-and-revoke-permissions).
 
 ## Changing a built-in chain parameter
 

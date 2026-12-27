@@ -75,6 +75,28 @@ querying the result. `submit_executable` returns the transaction hash after
 submission. A timeout can occur even when the network later commits the
 transaction. Check its status before retrying.
 
+### Exact fractional amounts
+
+For an asset definition that permits four fractional digits, build the
+amount from decimal text. A Python float may have lost precision before
+it reaches the SDK.
+
+```python
+from decimal import Decimal
+from iroha2 import Instruction
+
+amount = Decimal("1.2300")
+mint = Instruction.mint_asset(amount, source_asset_id)
+transfer = Instruction.transfer(amount, source_asset_id, recipient_account_id)
+```
+
+`Asset.value`, `mint_asset` and `transfer` preserve the decimal coefficient
+and scale, including trailing fractional zeros. A positive exponent expands
+to an integer. RC1.5 accepts a non-negative 96-bit coefficient and at most
+28 fractional digits. The SDK rejects out-of-range decimals, infinities,
+NaNs and booleans before signing. The peer also checks the scale allowed by
+the asset definition.
+
 ## Store a certificate and read metadata
 
 ```sh

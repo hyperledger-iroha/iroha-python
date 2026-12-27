@@ -9,7 +9,7 @@ use iroha_primitives::numeric::{Numeric, NumericSpec};
 use pyo3::{
     exceptions::{PyTypeError, PyValueError},
     prelude::*,
-    types::PyDict,
+    types::{PyBool, PyDict, PyFloat, PyLong, PyTuple},
 };
 
 use super::account::PyAccountId;
@@ -283,12 +283,60 @@ mirror_struct! {
     Asset
 }
 
+// Read Decimal's coefficient without a float conversion or any arithmetic
+// under Python's current decimal context. Numeric::try_new checks the final
+// 96-bit limit. At most 29 decimal digits can fit, even after adding zeros.
+fn decimal_parts(value: &PyAny) -> PyResult<(u128, u32)> {
+    let invalid = || {
+        PyValueError::new_err(
+            "Expected finite non-negative Decimal, 96-bit mantissa and scale up to 28",
+        )
+    };
+    let (sign, digits, exponent): (u8, &PyTuple, i64) = value
+        .call_method0("as_tuple")?
+        .extract()
+        .map_err(|_| invalid())?;
+    if digits.len() > 29 || exponent < -28 {
+        return Err(invalid());
+    }
+
+    let mut mantissa = 0_u128;
+    for digit in digits.iter() {
+        let digit = digit.extract::<u8>()?;
+        if digit > 9 {
+            return Err(invalid());
+        }
+        mantissa = mantissa * 10 + u128::from(digit);
+    }
+    if sign != 0 && mantissa != 0 {
+        return Err(invalid());
+    }
+    if exponent <= 0 {
+        return Ok((mantissa, (-exponent) as u32));
+    }
+    if mantissa == 0 {
+        return Ok((0, 0));
+    }
+    // Check before exponentiation. Decimal supports very large exponents.
+    if exponent > 29 - digits.len() as i64 {
+        return Err(invalid());
+    }
+    Ok((mantissa * 10_u128.pow(exponent as u32), 0))
+}
+
 pub(crate) fn numeric_value(value: &PyAny) -> PyResult<Numeric> {
-    let (mantissa, scale) = if value.is_instance_of::<pyo3::types::PyLong>() {
+    if value.is_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err("Amount must not be a boolean"));
+    }
+    let (mantissa, scale) = if value.is_instance_of::<PyLong>() {
         let mantissa = value.extract::<u128>().map_err(|_| {
             PyValueError::new_err("Amount must be a non-negative integer that fits in 96 bits")
         })?;
         (mantissa, 0)
+    } else if !value.is_instance_of::<PyFloat>()
+        && value.is_instance(value.py().import("decimal")?.getattr("Decimal")?)?
+    {
+        decimal_parts(value)?
     } else {
         let number = value.extract::<f64>()?;
         let decimal = Decimal::from_f64(number)

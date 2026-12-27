@@ -18,7 +18,7 @@ features = ["pyo3/extension-module"]
 
 [tool.poetry]
 name = "iroha-python"
-version = "0.1.0"
+version = "2.0.0rc1.post5"
 description = ""
 authors = ["Aleksandr Strokov <busyfifer@gmail.com>"]
 

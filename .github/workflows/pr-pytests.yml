@@ -1,6 +1,9 @@
 name: Iroha2:PR::Pytests
 
 on:
+  workflow_call:
+  push:
+    branches: [main]
   repository_dispatch:
     types: [dispatch-event]
   pull_request:
@@ -8,23 +11,23 @@ on:
 
 env:
   TOOLCHAIN_VER: nightly-2024-09-09
-  IROHA_BRANCH: 2.0.0-rc.1
+  IROHA_BRANCH: v2.0.0-rc.1.5
 
 jobs:
   pytest:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     strategy:
       matrix:
-        python-version: [ 3.8 ]
+        python-version: ["3.12"]
     steps:
       - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+        uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python-version }}
       - name: Checkout code
         uses: actions/checkout@v4
       - name: Install dependencies
-        run: pip install poetry tomli-w
+        run: python -m pip install tomli-w
       - name: Checkout irohad repo code
         run: git clone --depth 1 https://github.com/hyperledger-iroha/iroha.git -b ${{ env.IROHA_BRANCH }} iroha_daemon
       - name: Install correct rust version

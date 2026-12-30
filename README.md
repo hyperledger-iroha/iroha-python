@@ -1,28 +1,24 @@
-# iroha-python (Iroha 1.x fork)
+# Python library for Hyperledger Iroha
 
-[![CI](https://github.com/baziorek/iroha1-python/actions/workflows/ci.yml/badge.svg)](https://github.com/baziorek/iroha1-python/actions/workflows/ci.yml)
+Python client library for **Hyperledger Iroha 1.x** — see
+[`hyperledger-iroha/iroha-python`](https://github.com/hyperledger-iroha/iroha-python)
+(`iroha1-main` branch) and the node implementation in
+[`hyperledger-iroha/iroha`](https://github.com/hyperledger-iroha/iroha).
 
-Python client library for **Hyperledger Iroha 1.x** — a fork of the
-[upstream `hyperledger/iroha-python`](https://github.com/hyperledger/iroha-python)
-(`iroha1-main` branch), maintained for the Iroha 1 protocol.
-
-This fork keeps the exact same wire protocol and public API
+This library keeps the exact same wire protocol and public API
 (`Iroha`, `IrohaCrypto`, `IrohaGrpc` — commands, queries, transactions,
-signatures), but modernizes the package so it works on current Python
-versions and toolchains:
+signatures), modernized so it works on current Python versions and
+toolchains:
 
 - dependencies updated to current releases (`protobuf` 7.x, `grpcio` 1.85+,
   `PyNaCl` 1.5+), protobuf stubs regenerated — **no schema or API changes**
-- packaging fixed (`pip install iroha` works again, `grpcio` dependency
+- packaging fixed (`pip install .` works again, `grpcio` dependency
   declared, `python_requires>=3.10`)
-- test suite expanded from 2 to **52 tests**: unit tests plus integration
-  tests that run against a real Iroha node in CI
+- test suite expanded: unit tests plus integration tests that run against
+  a real Iroha node in CI
 - GitHub Actions CI: unit tests on Python 3.10–3.13, dockerized
   `hyperledger/iroha:1.6.0` integration job, package build, pip-audit
 - bug fix: `is_sha2_signature_valid` no longer raises on invalid input
-
-Looking for the node itself? Check out the reanimated Iroha 1 C++
-implementation: [`baziorek/iroha1-cpp`](https://github.com/baziorek/iroha1-cpp).
 
 ## Requirements
 
@@ -31,28 +27,20 @@ implementation: [`baziorek/iroha1-cpp`](https://github.com/baziorek/iroha1-cpp).
 
 ## Installation
 
-> **Note:** the `iroha` package on PyPI is the *upstream*
-> `hyperledger/iroha-python` release — it is not published from this fork
-> (yet). To get this modernized version, install it from GitHub:
-
 ```bash
-pip install git+https://github.com/baziorek/iroha1-python.git@iroha1-main
+pip install iroha
 ```
 
-(Any ref works after `@` — e.g. a feature branch — if you want to try an
-unmerged change.)
-
-…or from a local clone:
+…or install from a local clone:
 
 ```bash
-git clone https://github.com/baziorek/iroha1-python
-cd iroha1-python
+git clone https://github.com/hyperledger-iroha/iroha-python
+cd iroha-python
 pip install -e .
 ```
 
 Both routes install the same public API (`Iroha`, `IrohaCrypto`,
-`IrohaGrpc`) — the fork differs only in refreshed dependencies, packaging
-fixes and tests.
+`IrohaGrpc`).
 
 ## Getting an Iroha node
 
@@ -61,22 +49,11 @@ You need one of:
 
 - **Official image** — `docker/docker-compose.yaml` brings up a ready-made
   single-node network with Postgres using
-  [`hyperledger/iroha:1.6.0`](https://github.com/hyperledger/iroha):
+  [`hyperledger/iroha:1.6.0`](https://github.com/hyperledger-iroha/iroha):
 
   ```bash
   cd docker && docker compose up -d
   ```
-
-- **Reanimated Iroha 1 fork** — the C++ node maintained alongside this
-  library at [`baziorek/iroha1-cpp`](https://github.com/baziorek/iroha1-cpp)
-  publishes a Docker image to GHCR (public, multi-arch):
-
-  ```bash
-  docker pull ghcr.io/baziorek/iroha1-cpp:iroha1-main
-  ```
-
-  Its CI also builds **AppImage** bundles as workflow artifacts, and the
-  project documents building/running `irohad` from source.
 
 - **Any other Iroha 1.x deployment** — point `IrohaGrpc` at its Torii
   address.
@@ -191,7 +168,7 @@ python scripts/compile-proto.py
 
 ## Links
 
-- Upstream: <https://github.com/hyperledger/iroha-python> (`iroha1-main`)
-- Iroha 1 node (reanimated): <https://github.com/baziorek/iroha1-cpp>
-- Iroha 1.x: <https://github.com/hyperledger/iroha>
+- Repository: <https://github.com/hyperledger-iroha/iroha-python> (`iroha1-main`)
+- Iroha 1.x node: <https://github.com/hyperledger-iroha/iroha>
 - Documentation: <https://iroha.readthedocs.io/en/latest/>
+- Wiki: <https://wiki.hyperledger.org/display/iroha/Hyperledger+Iroha>

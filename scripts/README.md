@@ -4,6 +4,7 @@ Here are stored the scripts that help build a wheel for pypi repository:
 
 * `download-schema.py` - downloads Iroha's shared model proto files to schema folder
 * `compile-proto.py` - compiles downloaded proto to Python includes format and fixes relative imports for iroha package
+* `build-package.sh VERSION DIRECTORY` - builds the sdist and the wheel for a version and runs the unit tests on the installed wheel
 
 **Most likely you do NOT need those scripts.**
 
@@ -21,3 +22,8 @@ scripts/compile-proto.py
 python3 setup.py bdist_wheel
 pip install dist/iroha*.whl
 ```
+
+## Releases
+
+Pushing a `v1*` tag such as `v1.6.0.3` builds version `1.6.0.3` with `build-package.sh` and publishes it to PyPI.
+Pull requests and pushes to `iroha1-main` run the same build and tests without publishing.

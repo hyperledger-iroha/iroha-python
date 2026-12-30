@@ -35,7 +35,7 @@ class IrohaCrypto(object):
         """
         if isinstance(private_key, (str, bytes)):  # default, legacy
             secret = binascii.unhexlify(private_key)
-            public_key = ed25519_sha3.publickey_unsafe(secret)
+            public_key = ed25519_sha3.publickey(secret)
             hex_public_key = binascii.hexlify(public_key)
             return hex_public_key
         elif isinstance(private_key, ed25519_sha2.SigningKey):
@@ -87,8 +87,7 @@ class IrohaCrypto(object):
             message_hash = IrohaCrypto.hash(message)
             sk = binascii.unhexlify(private_key)
             pk = binascii.unhexlify(public_key)
-            signature_bytes = ed25519_sha3.signature_unsafe(
-                message_hash, sk, pk)
+            signature_bytes = ed25519_sha3.signature(message_hash, sk, pk)
         elif isinstance(private_key, ed25519_sha2.SigningKey):
             signature_bytes = private_key.sign(
                 IrohaCrypto.get_payload_to_be_signed(message)).signature

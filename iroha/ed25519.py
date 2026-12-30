@@ -16,12 +16,16 @@
 # <http://creativecommons.org/publicdomain/zero/1.0/>.
 
 """
-NB: This code is not safe for use with secret keys or secret data.
-The only safe use of this code is for verifying signatures on public messages.
+Ed25519 with SHA3-512 in place of SHA-512, as used by Iroha 1.
 
-Functions for computing the public key of a secret key and for signing
-a message are included, namely publickey_unsafe and signature_unsafe,
-for testing purposes only.
+Use publickey and signature with secret keys. They leave every operation on a
+secret scalar to the constant-time code in libsodium.
+
+NB: The rest of this module is not safe for use with secret keys or secret data.
+Its only safe use is for verifying signatures on public messages.
+
+The functions publickey_unsafe and signature_unsafe do the same calculations in
+Python. They are a reference for testing purposes only.
 
 The root of the problem is that Python's long-integer arithmetic is
 not designed for use in cryptography.  Specifically, it may take more
@@ -42,6 +46,13 @@ arithmetic, so we cannot handle secrets without risking their disclosure.
 import hashlib
 import operator
 import sys
+
+from nacl.bindings import (
+    crypto_core_ed25519_scalar_add,
+    crypto_core_ed25519_scalar_mul,
+    crypto_core_ed25519_scalar_reduce,
+    crypto_scalarmult_ed25519_base_noclamp,
+)
 
 if sys.version_info < (3, 6):
     import sha3
@@ -226,6 +237,34 @@ def encodepoint(P):
 
 def bit(h, i):
     return (indexbytes(h, i // 8) >> (i % 8)) & 1
+
+
+def _expand_secret(sk):
+    """Return the clamped secret scalar and the prefix that derives nonces."""
+    h = H(sk)
+    a = bytearray(h[:b // 8])
+    a[0] &= 248
+    a[31] &= 127
+    a[31] |= 64
+    return bytes(a), h[b // 8:]
+
+
+def publickey(sk):
+    """Compute the public key of a secret key in constant time."""
+    a, _ = _expand_secret(sk)
+    return crypto_scalarmult_ed25519_base_noclamp(a)
+
+
+def signature(m, sk, pk):
+    """Sign a message in constant time. pk must be the public key of sk."""
+    a, prefix = _expand_secret(sk)
+    r = crypto_core_ed25519_scalar_reduce(H(prefix + m))
+    R = crypto_scalarmult_ed25519_base_noclamp(r)
+    k = crypto_core_ed25519_scalar_reduce(H(R + pk + m))
+    # Reduce the secret scalar first because it can exceed the group order.
+    a = crypto_core_ed25519_scalar_reduce(a + bytes(b // 8))
+    S = crypto_core_ed25519_scalar_add(r, crypto_core_ed25519_scalar_mul(k, a))
+    return R + S
 
 
 def publickey_unsafe(sk):

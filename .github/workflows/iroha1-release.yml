@@ -1,0 +1,45 @@
+name: Iroha 1 release
+
+on:
+  push:
+    tags: ['v1*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - name: Read the package version from the tag
+        id: version
+        shell: bash
+        run: |
+          # v1.6.0.3 publishes 1.6.0.3. Reject anything that is not a 1.x version.
+          if [[ ! "$GITHUB_REF_NAME" =~ ^v(1(\.[0-9]+)+((a|b|rc)[0-9]+)?(\.post[0-9]+)?(\.dev[0-9]+)?)$ ]]; then
+            echo "::error::Tag $GITHUB_REF_NAME is not an Iroha 1 version such as v1.6.0.3"
+            exit 1
+          fi
+          echo "version=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+
+  package:
+    needs: version
+    uses: ./.github/workflows/iroha1-package.yml
+    with:
+      version: ${{ needs.version.outputs.version }}
+
+  publish:
+    needs: package
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: iroha1-package
+          path: dist
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          skip-existing: true

@@ -1,0 +1,16 @@
+name: Iroha 1 Python package
+
+on:
+  pull_request:
+    branches: [iroha1-main]
+  push:
+    branches: [iroha1-main]
+
+permissions:
+  contents: read
+
+jobs:
+  test-wheel:
+    uses: ./.github/workflows/iroha1-package.yml
+    with:
+      version: 0.0.0.dev0

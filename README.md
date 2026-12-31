@@ -89,9 +89,11 @@ Every library method has a docstring in
 
 ## Examples
 
-Runnable examples live in [`examples/`](examples). Each expects a node at
-`IROHA_HOST_ADDR` (default `127.0.0.1:50051`) — `docker compose up` in
-`docker/` provides one:
+Runnable examples live in [`examples/`](examples). Each connects to the host in
+`IROHA_HOST_ADDR` (default `127.0.0.1`) and the port in `IROHA_PORT` (default
+`50051`). `docker compose up` in `docker/` provides a node at these defaults.
+`tls-example.py` needs a node with TLS enabled (default port `55552`), and
+`add-syncing-peer.py` also needs a second node to add:
 
 | Example | What it shows |
 |---|---|

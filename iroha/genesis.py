@@ -46,12 +46,7 @@ def genesis_markdown(block):
     domain_rows = []
     role_rows = []
 
-    if block.HasField("block_v1"):
-        payload = block.block_v1.payload
-    else:
-        payload = block.payload
-
-    for tx in payload.transactions:
+    for tx in block.block_v1.payload.transactions:
         for com in tx.payload.reduced_payload.commands:
             if com.HasField("create_domain"):
                 c = com.create_domain

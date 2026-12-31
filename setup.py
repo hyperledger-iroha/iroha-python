@@ -2,15 +2,15 @@ import os
 
 import setuptools
 
-with open('README.md', 'r') as readme_file:
+with open('README.md', encoding='utf-8') as readme_file:
     long_description = readme_file.read()
 
-# The version placeholder is substituted by the release pipeline
-# (see .jenkinsci/linux-build-wheels.groovy). When it is not substituted
-# (e.g. local installs), fall back to the IROHA_PYPI_VERSION environment
-# variable or a local development version.
+# Release builds replace every occurrence of this placeholder, so it must
+# appear only once in this file. When it is not substituted (e.g. local
+# installs), fall back to the IROHA_PYPI_VERSION environment variable or a
+# local development version.
 version = '{{ PYPI_VERSION }}'
-if '{{ PYPI_VERSION }}' in version:
+if version.startswith('{{'):
     version = os.environ.get('IROHA_PYPI_VERSION', '0.0.0.dev0')
 
 setuptools.setup(

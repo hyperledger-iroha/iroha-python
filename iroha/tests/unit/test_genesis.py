@@ -1,5 +1,7 @@
 """Unit tests for iroha.genesis markdown rendering."""
 
+import pytest
+
 from iroha import genesis
 
 
@@ -51,7 +53,8 @@ def test_genesis_markdown_tables():
     assert "can_create_account" in md.split("## Accounts")[1]
 
 
-def test_genesis_markdown_empty_block():
-    md = genesis.genesis_markdown_from_json({"block_v1": {}})
+@pytest.mark.parametrize("block", [{}, {"block_v1": {}}])
+def test_genesis_markdown_empty_block(block):
+    md = genesis.genesis_markdown_from_json(block)
     assert "## Domains" in md
     assert "## Accounts" in md

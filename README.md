@@ -69,3 +69,9 @@ repository's root.
 ```sh
 python -m pytest tests/
 ```
+
+## Try the load script
+
+The [benchmark guide](benchmarks/README.md) covers eight operations, rate
+limits, concurrent submissions and a local status endpoint. Run it only on
+the disposable test network. Each operation writes to the ledger.

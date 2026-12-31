@@ -1,47 +1,21 @@
-import iroha2
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
 
-key_pair = iroha2.KeyPair.from_json("""
-{
-  "public_key": "ed0120CE7FA46C9DCE7EA4B125E2E36BDB63EA33073E7590AC92816AE1E861B7048B03",
-  "private_key": "802620CCF31D85E3B32A4BEA59987CE0C78E3B8E2DB93881468AB2435FE45D5C9DCD53"
-}
-""")
+"""Register a domain once on the disposable Iroha 2 network."""
 
-account_id = "ed0120CE7FA46C9DCE7EA4B125E2E36BDB63EA33073E7590AC92816AE1E861B7048B03@wonderland"
-web_login = "mad_hatter"
-password = "ilovetea"
-api_url = "http://127.0.0.1:8080/"
-telemetry_url = "http://127.0.0.1:8180/"
-chain_id = "00000000-0000-0000-0000-000000000000"
+from iroha2 import Instruction
 
-client = iroha2.Client.create(
-            key_pair,
-            account_id,
-            web_login,
-            password,
-            api_url,
-            chain_id)
 
-domains = client.query_all_domains()
+def register_domain(client, domain="looking_glass"):
+    if domain in client.query_all_domains():
+        print("Domain already exists", domain)
+        return None
 
-print("Listing all domains...")
-for d in domains:
-    print(" - ", d,)
+    return client.submit_executable_only_success(Instruction.register_domain(domain))
 
-if "looking_glass" in domains:
-    print("'looking_glass' domain already exists.")
 
-register = iroha2.Instruction.register_domain("looking_glass")
+if __name__ == "__main__":
+    from tests import client
 
-client.submit_executable([register])
-
-while True:
-    domains = client.query_all_domains()
-    
-    if "looking_glass" in domains:
-        break
-
-print("Domain 'looking_glass' has been registered.")
-print("Listing all domains...")
-for d in domains:
-    print(" - ", d,)
+    register_domain(client)
+    print("Domains", client.query_all_domains())

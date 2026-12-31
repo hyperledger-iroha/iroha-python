@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 import iroha2
 
 key_pair1 = iroha2.KeyPair.from_json("""

@@ -1,4 +1,11 @@
-maturin build
-poetry add target/wheels/*
-poetry install
-poetry run python -m pytest tests --alluredir allure-results
+Follow “Build and install the SDK” in README.md to install the locked wheel
+in a fresh Python 3.12 virtual environment. Keep that environment active.
+
+Run the offline tests from the repository root.
+
+    python -m pytest tests/unit
+
+For the full suite, first start the disposable RC1.5 network described in
+“Run integration tests” in README.md. To save Allure results, run
+
+    python -m pytest tests/ --alluredir allure-results

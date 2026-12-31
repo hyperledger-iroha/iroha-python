@@ -1,57 +1,51 @@
-name: Iroha2::Main
+name: Iroha2::Release
 
 on:
   push:
-    branches: [main]
+    tags: ['v2*']
 
-env:
-  TOOLCHAIN_VER: nightly-2024-09-09
+permissions:
+  contents: read
 
 jobs:
+  tests:
+    uses: ./.github/workflows/pr-pytests.yml
+
   build:
-    runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        python-version: [ 3.8 ]
+    needs: tests
+    runs-on: ubuntu-24.04
     steps:
-      - name: Set up Python ${{ matrix.python-version }}
-        uses: actions/setup-python@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python-version }}
-      - name: Checkout code
-        uses: actions/checkout@v4
-      - name: Install correct rust version
-        run: rustup install ${{ env.TOOLCHAIN_VER }} && rustup component add rust-src --toolchain ${{ env.TOOLCHAIN_VER }}
-      - name: Set toolchain
-        run: rustup default ${{ env.TOOLCHAIN_VER }}
-      - name: Maturin build
+          python-version: "3.12"
+      - name: Build the release wheel
+        uses: PyO3/maturin-action@v1
+        with:
+          rust-toolchain: "1.88.0"
+          manylinux: "2_28"
+          args: --release --locked --out dist --interpreter python3.12
+      - name: Check the exact package to be published
         run: |
-          pip install maturin
-          maturin build
-          mkdir dist
-          cp target/wheels/* dist/
-      - name: Store the distribution packages
-        uses: actions/upload-artifact@v4
+          python -m pip install dist/iroha2-*.whl pytest faker allure-pytest
+          python -m pytest tests/unit
+      - uses: actions/upload-artifact@v4
         with:
           name: python-package-distributions
-          path: dist/
+          path: dist/*.whl
+          if-no-files-found: error
 
   publish-to-pypi:
-    name: >-
-      Publish Python 🐍 distribution 📦 to PyPI
-    needs:
-    - build
-    runs-on: ubuntu-latest
+    needs: build
+    runs-on: ubuntu-24.04
     environment:
       name: pypi
       url: https://pypi.org/project/iroha2/
     permissions:
       id-token: write
     steps:
-    - name: Download all the dists
-      uses: actions/download-artifact@v4
-      with:
-        name: python-package-distributions
-        path: dist/
-    - name: Publish distribution 📦 to PyPI
-      uses: pypa/gh-action-pypi-publish@release/v1
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1

@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 import iroha2
 
 def generate_public_key(seed="abcd1122"):

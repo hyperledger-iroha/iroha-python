@@ -1,10 +1,13 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use pyo3::{exceptions::PyValueError, prelude::*};
 
 use super::crypto::*;
 use super::PyAccountId;
 use iroha_crypto::{Hash, Signature};
 use iroha_data_model::prelude::{CommittedTransaction, SignedTransaction};
-use parity_scale_codec::{Decode, Encode};
+use parity_scale_codec::{DecodeAll, Encode};
 
 use super::PyMirror;
 
@@ -56,33 +59,23 @@ impl PySignedTransaction {
     fn decode_hex(encoded: &str) -> PyResult<Self> {
         let bytes = hex::decode(encoded)
             .map_err(|e| PyValueError::new_err(format!("Failed to decode hex: {e}")))?;
-        let pk = SignedTransaction::decode(&mut bytes.as_slice())
+        let transaction = SignedTransaction::decode_all(&mut bytes.as_slice())
             .map_err(|e| PyValueError::new_err(format!("Failed to decode transaction: {e}")))?;
-        Ok(Self(pk))
+        Ok(Self(transaction))
     }
     fn encode_hex(&self) -> String {
         hex::encode(self.encode())
     }
 
-    /*
-    /// Return transaction instructions
-    #[inline]
-    pub fn instructions(&self) -> &Executable {
-        let SignedTransaction::V1(tx) = self;
-        &tx.payload.instructions
-    }
-    */
     /// Return transaction authority
     pub fn authority(&self) -> PyAccountId {
         self.0.authority().clone().into()
     }
-    /*
-    /// Return transaction metadata.
-    pub fn metadata(&self) -> &UnlimitedMetadata {
-        let SignedTransaction::V1(tx) = self;
-        &tx.payload.metadata
+    /// Return a copy of the signed transaction's metadata.
+    #[getter]
+    fn get_metadata(&self, py: Python<'_>) -> PyResult<Py<pyo3::types::PyDict>> {
+        super::metadata::to_dict(py, self.0.metadata())
     }
-    */
 
     /// Creation timestamp as [`core::time::Duration`]
     pub fn creation_time_ms(&self) -> u64 {
@@ -105,7 +98,7 @@ impl PySignedTransaction {
 
     /// Transaction chain id
     pub fn chain_id(&self) -> String {
-        format!("{:?}", self.0.chain())
+        self.0.chain().to_string()
     }
 
     /// Return transaction signature

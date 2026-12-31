@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use pyo3::prelude::*;
 
 use super::PyMirror;
@@ -53,12 +56,12 @@ impl PyMirror for Permission {
 impl PyPermission {
     #[getter]
     fn get_name(&self) -> String {
-        format!("{:?}", self.0.name)
+        self.0.name().to_owned()
     }
 
     #[getter]
     fn get_payload(&self) -> String {
-        format!("{:?}", self.0.payload)
+        self.0.payload().get().clone()
     }
 
     fn __repr__(&self) -> String {
@@ -68,5 +71,6 @@ impl PyPermission {
 
 pub fn register_items(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
     module.add_class::<PyRole>()?;
+    module.add_class::<PyPermission>()?;
     Ok(())
 }

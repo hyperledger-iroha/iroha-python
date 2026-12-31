@@ -1,0 +1,41 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
+name: Iroha 2 development compatibility
+
+on:
+  repository_dispatch:
+    types: [dispatch-event]
+  schedule:
+    - cron: "37 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    uses: ./.github/workflows/pr-pytests.yml
+    with:
+      development: true
+
+  # Set IROHA_MAINTAINERS to space-separated @handles to opt in.
+  notify:
+    needs: test
+    if: failure() && vars.IROHA_MAINTAINERS != ''
+    runs-on: ubuntu-24.04
+    concurrency: iroha-development-notification
+    permissions:
+      issues: write
+    steps:
+      - name: Report the first failure until maintainers close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAINTAINERS: ${{ vars.IROHA_MAINTAINERS }}
+        run: |
+          title="Iroha 2 development compatibility check failed"
+          existing=$(gh issue list --state open --search "in:title \"$title\"" --json number --jq '.[0].number // empty')
+          if [[ -z "$existing" ]]; then
+            run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+            gh issue create --title "$title" --body "$MAINTAINERS please review the [failed SDK build or tests]($run)."
+          fi

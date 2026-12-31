@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use pyo3::prelude::*;
 
 use self::account::*;
@@ -7,6 +10,7 @@ pub mod asset;
 pub mod block;
 pub mod crypto;
 pub mod domain;
+pub(crate) mod metadata;
 pub mod role;
 
 pub mod tx;

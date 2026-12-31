@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use iroha_data_model::domain::prelude::*;
 use pyo3::types::PyDict;
 use pyo3::{exceptions::PyValueError, prelude::*};
@@ -9,6 +12,8 @@ mirror_struct! {
     /// Domain id
     DomainId
 }
+
+super::util::id_methods!(PyDomainId, DomainId, "domain");
 
 #[pymethods]
 impl PyDomainId {
@@ -29,7 +34,7 @@ impl PyDomainId {
     fn set_name(&mut self, name: &str) -> PyResult<()> {
         self.0.name = name
             .parse()
-            .map_err(|e| PyValueError::new_err(format!("Invalid AssedDefinitionId name: {e}")))?;
+            .map_err(|e| PyValueError::new_err(format!("Invalid domain name: {e}")))?;
         Ok(())
     }
 }
@@ -57,13 +62,13 @@ impl PyDomain {
     }
 
     #[getter]
-    fn get_metadata(&self, _py: Python<'_>) -> PyResult<Py<PyDict>> {
-        //MetadataWrapper(self.0.metadata.clone()).into_py(py)
-        unimplemented!();
+    fn get_metadata(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        super::metadata::to_dict(py, &self.0.metadata)
     }
 }
 
 pub fn register_items(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
     module.add_class::<PyDomainId>()?;
+    module.add_class::<PyDomain>()?;
     Ok(())
 }

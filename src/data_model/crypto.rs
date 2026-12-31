@@ -1,10 +1,14 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use pyo3::{
     exceptions::{PyRuntimeError, PyValueError},
     prelude::*,
 };
 
 use iroha_crypto::{Algorithm, Hash, KeyPair, PrivateKey, PublicKey, Signature};
-use iroha_primitives::const_vec::ConstVec;
+use parity_scale_codec::{DecodeAll, Encode};
+use pyo3::types::PyBytes;
 
 use super::PyMirror;
 
@@ -32,6 +36,10 @@ impl PyPublicKey {
             .parse()
             .map_err(|e| PyValueError::new_err(format!("Invalid public key: {e}")))?;
         Ok(Self(pk))
+    }
+
+    fn __eq__(&self, other: &Self) -> bool {
+        self.0 == other.0
     }
 
     fn __repr__(&self) -> String {
@@ -154,18 +162,14 @@ impl PyMirror for Signature {
 
 #[pymethods]
 impl PySignature {
-    fn __bytes__(&self) -> Vec<u8> {
-        unsafe {
-            let ss: ShadowSignature = std::mem::transmute(self.0.clone());
-            let mut v = Vec::new();
-            v.extend_from_slice(&ss.payload);
-            v
-        }
+    /// Return the raw signature, without the wire length prefix.
+    fn __bytes__<'py>(&self, py: Python<'py>) -> PyResult<&'py PyBytes> {
+        // The pinned Signature encodes a single byte vector. Its Rust fields
+        // are private and their in-memory layout is not a public interface.
+        let payload = Vec::<u8>::decode_all(&mut self.0.encode().as_slice())
+            .map_err(|err| PyRuntimeError::new_err(format!("Invalid signature encoding: {err}")))?;
+        Ok(PyBytes::new(py, &payload))
     }
-}
-
-struct ShadowSignature {
-    pub payload: ConstVec<u8>,
 }
 
 #[pyfunction]
@@ -177,6 +181,7 @@ pub fn register_items(_py: Python<'_>, module: &PyModule) -> PyResult<()> {
     module.add_class::<PyPrivateKey>()?;
     module.add_class::<PyPublicKey>()?;
     module.add_class::<PyKeyPair>()?;
+    module.add_class::<PySignature>()?;
     module.add_wrapped(wrap_pyfunction!(hash))?;
     Ok(())
 }

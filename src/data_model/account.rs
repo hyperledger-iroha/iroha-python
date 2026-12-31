@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use iroha_data_model::account::{prelude::*, Account};
 
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};
@@ -10,6 +13,8 @@ mirror_struct! {
     #[derive(PartialEq, Eq, PartialOrd, Ord, Hash)]
     AccountId
 }
+
+super::util::id_methods!(PyAccountId, AccountId, "account");
 
 #[pymethods]
 impl PyAccountId {
@@ -56,9 +61,8 @@ impl PyAccount {
     }
 
     #[getter]
-    fn get_metadata(&self, _py: Python<'_>) -> PyResult<Py<PyDict>> {
-        //MetadataWrapper(self.0.metadata.clone()).into_py(py)
-        unimplemented!();
+    fn get_metadata(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        super::metadata::to_dict(py, &self.0.metadata)
     }
 }
 

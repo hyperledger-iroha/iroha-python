@@ -1,49 +1,26 @@
-import iroha2
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
 
-key_pair = iroha2.KeyPair.from_json("""
-{
-  "public_key": "ed0120CE7FA46C9DCE7EA4B125E2E36BDB63EA33073E7590AC92816AE1E861B7048B03",
-  "private_key": "802620CCF31D85E3B32A4BEA59987CE0C78E3B8E2DB93881468AB2435FE45D5C9DCD53"
-}
-""")
+"""Register an account once on the disposable Iroha 2 network."""
 
-account_id = "ed0120CE7FA46C9DCE7EA4B125E2E36BDB63EA33073E7590AC92816AE1E861B7048B03@wonderland"
-web_login = "mad_hatter"
-password = "ilovetea"
-api_url = "http://127.0.0.1:8080/"
-telemetry_url = "http://127.0.0.1:8180/"
-chain_id = "00000000-0000-0000-0000-000000000000"
+from iroha2 import Instruction
 
-client = iroha2.Client.create(
-            key_pair,
-            account_id,
-            web_login,
-            password,
-            api_url,
-            chain_id)
+EXAMPLE_PUBLIC_KEY = (
+    "ed01206EA0DD4252E4EAE48F60159CE2DBDAA5F324B34C09840CC0897FCD27DD47FED4"
+)
 
-# new_account_key_pair = iroha2.KeyPair.random() TODO(Sam): easy account_id from public key and domain util function
-new_account_id = "ed01206EA0DD4252E4EAE48F60159CE2DBDAA5F324B34C09840CC0897FCD27DD47FED4@wonderland"
 
-accounts = client.query_all_accounts_in_domain("wonderland")
+def register_account(client, public_key, domain="wonderland"):
+    account = f"{public_key}@{domain}"
+    if account in client.query_all_accounts_in_domain(domain):
+        print("Account already exists", account)
+        return None
 
-print("Listing all accounts in wonderland...")
-for a in accounts:
-    print(" - ", a,)
+    return client.submit_executable_only_success(Instruction.register_account(account))
 
-if new_account_id in accounts:
-    print("'ed01206EA0DD4252E4EAE48F60159CE2DBDAA5F324B34C09840CC0897FCD27DD47FED4@wonderland' domain already exists.")
 
-register = iroha2.Instruction.register_account(new_account_id)
+if __name__ == "__main__":
+    from tests import client
 
-client.submit_executable([register])
-
-while True:
-    accounts = client.query_all_accounts_in_domain("wonderland")
-    
-    if new_account_id in accounts:
-        break
-
-print("Listing all accounts in wonderland...")
-for a in accounts:
-    print(" - ", a,)
+    register_account(client, EXAMPLE_PUBLIC_KEY)
+    print("Accounts", client.query_all_accounts_in_domain("wonderland"))

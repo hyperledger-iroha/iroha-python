@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use rust_decimal::{prelude::FromPrimitive, Decimal};
 
 use iroha_data_model::asset::{
@@ -7,9 +10,9 @@ use iroha_data_model::asset::{
 use iroha_primitives::numeric::{Numeric, NumericSpec};
 
 use pyo3::{
-    exceptions::{PyNotImplementedError, PyValueError},
+    exceptions::{PyTypeError, PyValueError},
     prelude::*,
-    types::PyDict,
+    types::{PyBool, PyDict, PyFloat, PyLong, PyTuple},
 };
 
 use super::account::PyAccountId;
@@ -21,17 +24,19 @@ mirror_struct! {
     AssetDefinitionId
 }
 
+super::util::id_methods!(PyAssetDefinitionId, AssetDefinitionId, "asset definition");
+
 #[pymethods]
 impl PyAssetDefinitionId {
     #[new]
     fn new(name: &str, domain: &str) -> PyResult<Self> {
         let name = name
             .parse()
-            .map_err(|e| PyValueError::new_err(format!("Invalid AssedDefinitionId name: {e}")))?;
+            .map_err(|e| PyValueError::new_err(format!("Invalid AssetDefinitionId name: {e}")))?;
         let domain = domain
             .parse()
             .map_err(|e| PyValueError::new_err(format!("Invalid Domain name: {e}")))?;
-        Ok(Self(AssetDefinitionId::new(name, domain)))
+        Ok(Self(AssetDefinitionId::new(domain, name)))
     }
 
     #[getter]
@@ -43,7 +48,7 @@ impl PyAssetDefinitionId {
     fn set_name(&mut self, name: &str) -> PyResult<()> {
         self.0.name = name
             .parse()
-            .map_err(|e| PyValueError::new_err(format!("Invalid AssedDefinitionId name: {e}")))?;
+            .map_err(|e| PyValueError::new_err(format!("Invalid AssetDefinitionId name: {e}")))?;
         Ok(())
     }
 
@@ -82,6 +87,11 @@ impl PyAssetDefinition {
     }
 
     #[getter]
+    fn get_metadata(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        super::metadata::to_dict(py, &self.0.metadata)
+    }
+
+    #[getter]
     fn get_type(&self) -> PyAssetType {
         self.0.type_.into()
     }
@@ -102,36 +112,59 @@ impl PyAssetDefinition {
     }
 }
 
+fn definition_type(value: &PyAny) -> PyResult<AssetType> {
+    if let Ok(typed) = value.extract::<PyAssetType>() {
+        return Ok(typed.into());
+    }
+    let text = value
+        .extract::<&str>()
+        .map_err(|_| PyTypeError::new_err("value_type must be an AssetType or a string"))?;
+    match text {
+        "q" => Ok(AssetType::Numeric(NumericSpec::integer())),
+        _ => text.parse().map_err(|_| {
+            PyValueError::new_err(
+                "Invalid value_type. Expected q, Numeric, Numeric(scale) or Store",
+            )
+        }),
+    }
+}
+
+fn definition_mintability(value: &PyAny) -> PyResult<Mintable> {
+    if let Ok(typed) = value.extract::<PyMintable>() {
+        return Ok(typed.into());
+    }
+    match value.extract::<bool>() {
+        Ok(true) => Ok(Mintable::Infinitely),
+        Ok(false) => Ok(Mintable::Not),
+        Err(_) => Err(PyTypeError::new_err("mintable must be a Mintable or bool")),
+    }
+}
+
 mirror_struct! {
-    /// Class for registering a new AssetDefinition
+    /// Define an integer quantity with unlimited minting by default.
+    /// value_type accepts an AssetType or "q", "Numeric", "Numeric(scale)" or "Store".
+    /// mintable accepts True, False or a Mintable member, including Mintable.ONCE.
     NewAssetDefinition
 }
 
 #[pymethods]
 impl PyNewAssetDefinition {
     #[new]
-    fn new(
-        py: Python<'_>,
-        id: PyObject,
-        value_type: PyAssetType,
-        mintable: Option<PyMintable>,
+    pub(crate) fn new(
+        id: &PyAny,
+        value_type: Option<&PyAny>,
+        mintable: Option<&PyAny>,
         logo: Option<String>,
-        metadata: Option<Py<PyDict>>,
+        metadata: Option<&PyDict>,
     ) -> PyResult<Self> {
-        let id = if let Ok(defn_id) = id.extract::<PyAssetDefinitionId>(py) {
-            defn_id.into()
-        } else if let Ok(str_id) = id.extract::<&str>(py) {
-            str_id
-                .parse()
-                .map_err(|e| PyValueError::new_err(format!("Invalid AssetDefinition id: {e}")))?
-        } else {
-            return Err(PyValueError::new_err(
-                "Invalid AssetDefinition id, expected AssetDefinitionId or a string",
-            ));
-        };
-        let mut new_definition = AssetDefinition::new(id, value_type.into());
+        let id = PyAssetDefinitionId::extract_id(id)?;
+        let value_type = value_type
+            .map(definition_type)
+            .transpose()?
+            .unwrap_or_else(|| AssetType::Numeric(NumericSpec::integer()));
+        let mut new_definition = AssetDefinition::new(id, value_type);
         if let Some(mintable) = mintable {
-            new_definition.mintable = mintable.into();
+            new_definition.mintable = definition_mintability(mintable)?;
         }
         if let Some(logo) = logo {
             let logo = logo
@@ -139,9 +172,7 @@ impl PyNewAssetDefinition {
                 .map_err(|e| PyValueError::new_err(format!("Invalid IPFS path: {e}")))?;
             new_definition.logo = Some(logo);
         }
-        if let Some(_metadata) = metadata {
-            todo!()
-        }
+        new_definition.metadata = super::metadata::from_dict(metadata)?;
         Ok(Self(new_definition))
     }
 
@@ -151,15 +182,14 @@ impl PyNewAssetDefinition {
     }
 
     #[setter]
-    fn set_id(&mut self, py: Python<'_>, id: PyObject) -> PyResult<()> {
-        if let Ok(s) = id.extract::<&str>(py) {
-            self.0.id = s
-                .parse()
-                .map_err(|e| PyValueError::new_err(format!("Invalid AssetDefinition: {e}")))?;
-        } else {
-            self.0.id = id.extract::<PyAssetDefinitionId>(py)?.into();
-        }
+    fn set_id(&mut self, id: &PyAny) -> PyResult<()> {
+        self.0.id = PyAssetDefinitionId::extract_id(id)?;
         Ok(())
+    }
+
+    #[getter]
+    fn get_metadata(&self, py: Python<'_>) -> PyResult<Py<PyDict>> {
+        super::metadata::to_dict(py, &self.0.metadata)
     }
 
     #[getter]
@@ -168,8 +198,9 @@ impl PyNewAssetDefinition {
     }
 
     #[setter]
-    fn set_type(&mut self, new: PyAssetType) -> () {
-        self.0.type_ = new.into();
+    fn set_type(&mut self, new: &PyAny) -> PyResult<()> {
+        self.0.type_ = definition_type(new)?;
+        Ok(())
     }
 
     #[getter]
@@ -178,8 +209,9 @@ impl PyNewAssetDefinition {
     }
 
     #[setter]
-    fn set_mintable(&mut self, new: PyAssetType) -> () {
-        self.0.type_ = new.into();
+    fn set_mintable(&mut self, new: &PyAny) -> PyResult<()> {
+        self.0.mintable = definition_mintability(new)?;
+        Ok(())
     }
 
     #[getter]
@@ -189,12 +221,12 @@ impl PyNewAssetDefinition {
 
     #[setter]
     fn set_logo(&mut self, new: Option<String>) -> PyResult<()> {
-        if let Some(path) = new {
-            self.0.logo = Some(
+        self.0.logo = new
+            .map(|path| {
                 path.parse()
-                    .map_err(|e| PyValueError::new_err(format!("Malformed IPFS path: {e}")))?,
-            )
-        }
+                    .map_err(|e| PyValueError::new_err(format!("Malformed IPFS path: {e}")))
+            })
+            .transpose()?;
         Ok(())
     }
 }
@@ -206,11 +238,16 @@ mirror_struct! {
     AssetId
 }
 
+super::util::id_methods!(PyAssetId, AssetId, "asset");
+
 #[pymethods]
 impl PyAssetId {
     #[new]
-    fn new(definition_id: PyAssetDefinitionId, account_id: PyAccountId) -> PyResult<Self> {
-        Ok(Self(AssetId::new(definition_id.into(), account_id.into())))
+    fn new(definition_id: &PyAny, account_id: &PyAny) -> PyResult<Self> {
+        Ok(Self(AssetId::new(
+            PyAssetDefinitionId::extract_id(definition_id)?,
+            PyAccountId::extract_id(account_id)?,
+        )))
     }
 
     #[getter]
@@ -239,27 +276,85 @@ mirror_struct! {
     Asset
 }
 
+// Read Decimal's coefficient without a float conversion or any arithmetic
+// under Python's current decimal context. Numeric::try_new checks the final
+// 96-bit limit. At most 29 decimal digits can fit, even after adding zeros.
+fn decimal_parts(value: &PyAny) -> PyResult<(u128, u32)> {
+    let invalid = || {
+        PyValueError::new_err(
+            "Expected finite non-negative Decimal, 96-bit mantissa and scale up to 28",
+        )
+    };
+    let (sign, digits, exponent): (u8, &PyTuple, i64) = value
+        .call_method0("as_tuple")?
+        .extract()
+        .map_err(|_| invalid())?;
+    if digits.len() > 29 || exponent < -28 {
+        return Err(invalid());
+    }
+
+    let mut mantissa = 0_u128;
+    for digit in digits.iter() {
+        let digit = digit.extract::<u8>()?;
+        if digit > 9 {
+            return Err(invalid());
+        }
+        mantissa = mantissa * 10 + u128::from(digit);
+    }
+    if sign != 0 && mantissa != 0 {
+        return Err(invalid());
+    }
+    if exponent <= 0 {
+        return Ok((mantissa, (-exponent) as u32));
+    }
+    if mantissa == 0 {
+        return Ok((0, 0));
+    }
+    // Check before exponentiation. Decimal supports very large exponents.
+    if exponent > 29 - digits.len() as i64 {
+        return Err(invalid());
+    }
+    Ok((mantissa * 10_u128.pow(exponent as u32), 0))
+}
+
+pub(crate) fn numeric_value(value: &PyAny) -> PyResult<Numeric> {
+    if value.is_instance_of::<PyBool>() {
+        return Err(PyTypeError::new_err("Amount must not be a boolean"));
+    }
+    let (mantissa, scale) = if value.is_instance_of::<PyLong>() {
+        let mantissa = value.extract::<u128>().map_err(|_| {
+            PyValueError::new_err("Amount must be a non-negative integer that fits in 96 bits")
+        })?;
+        (mantissa, 0)
+    } else if !value.is_instance_of::<PyFloat>()
+        && value.is_instance(value.py().import("decimal")?.getattr("Decimal")?)?
+    {
+        decimal_parts(value)?
+    } else {
+        let number = value.extract::<f64>()?;
+        let decimal = Decimal::from_f64(number)
+            .filter(|_| number >= 0.)
+            .ok_or_else(|| PyValueError::new_err("Amount must be a finite, non-negative number"))?;
+        (decimal.mantissa() as u128, decimal.scale())
+    };
+    Numeric::try_new(mantissa, scale)
+        .map_err(|err| PyValueError::new_err(format!("Invalid amount: {err}")))
+}
+
+fn asset_value(py: Python<'_>, value: PyObject) -> PyResult<AssetValue> {
+    if let Ok(dict) = value.extract::<&PyDict>(py) {
+        Ok(AssetValue::Store(super::metadata::from_dict(Some(dict))?))
+    } else {
+        Ok(AssetValue::Numeric(numeric_value(value.as_ref(py))?))
+    }
+}
+
 #[pymethods]
 impl PyAsset {
     #[new]
-    fn new(py: Python<'_>, id: PyAssetId, value: PyObject) -> PyResult<Self> {
-        let value = if let Ok(val) = value.extract::<u32>(py) {
-            AssetValue::Numeric(Numeric::new(val.into(), 0))
-        } else if let Ok(val) = value.extract::<u128>(py) {
-            AssetValue::Numeric(Numeric::new(val, 0))
-        } else if let Ok(val) = value.extract::<f64>(py) {
-            let decimal = Decimal::from_f64(val).ok_or(PyValueError::new_err(
-                "float could not be converted into decimal number",
-            ))?;
-            AssetValue::Numeric(Numeric::new(decimal.mantissa() as u128, decimal.scale()))
-        } else {
-            return Err(PyValueError::new_err(format!(
-                "Unrecognised value for asset: {}",
-                value
-            )));
-        };
-
-        Ok(Self(Asset::new(id.0, value)))
+    fn new(py: Python<'_>, id: &PyAny, value: PyObject) -> PyResult<Self> {
+        let value = asset_value(py, value)?;
+        Ok(Self(Asset::new(PyAssetId::extract_id(id)?, value)))
     }
 
     #[getter]
@@ -268,8 +363,9 @@ impl PyAsset {
     }
 
     #[setter]
-    fn set_id(&mut self, id: PyAssetId) {
-        self.0.id = id.into()
+    fn set_id(&mut self, id: &PyAny) -> PyResult<()> {
+        self.0.id = PyAssetId::extract_id(id)?;
+        Ok(())
     }
 
     #[getter]
@@ -280,31 +376,13 @@ impl PyAsset {
                     Decimal::from_i128_with_scale(n.mantissa() as i128, n.scale()).into_py(py);
                 Ok(quantity.into())
             }
-            AssetValue::Store(_v) => {
-                //let dict = MetadataWrapper(v.clone()).into_py(py)?;
-                //Ok(dict.into())
-                unimplemented!();
-            }
+            AssetValue::Store(v) => Ok(super::metadata::to_dict(py, v)?.into()),
         }
     }
 
     #[setter]
     fn set_value(&mut self, py: Python<'_>, value: PyObject) -> PyResult<()> {
-        let value = if let Ok(val) = value.extract::<u32>(py) {
-            AssetValue::Numeric(Numeric::new(val.into(), 0))
-        } else if let Ok(val) = value.extract::<u128>(py) {
-            AssetValue::Numeric(Numeric::new(val, 0))
-        } else if let Ok(val) = value.extract::<f64>(py) {
-            let decimal = Decimal::from_f64(val).ok_or(PyValueError::new_err(
-                "float could not be converted into decimal number",
-            ))?;
-            AssetValue::Numeric(Numeric::new(decimal.mantissa() as u128, decimal.scale()))
-        } else {
-            return Err(PyNotImplementedError::new_err(
-                "Metadata Values are currently read-only",
-            ));
-        };
-        self.0.value = value;
+        self.0.value = asset_value(py, value)?;
         Ok(())
     }
 }
@@ -315,6 +393,10 @@ pub struct PyAssetType(pub AssetType);
 
 #[pymethods]
 impl PyAssetType {
+    fn __eq__(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+
     #[staticmethod]
     fn numeric_unconstrained() -> PyResult<Self> {
         Ok(Self(AssetType::Numeric(NumericSpec::unconstrained())))

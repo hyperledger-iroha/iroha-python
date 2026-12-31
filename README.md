@@ -28,6 +28,18 @@ See the [Python recipes](docs-recipes/README.md) for client configuration,
 asset transfers, metadata, [access control](docs-recipes/README.md#inspect-and-revoke-permissions)
 and [multisignature proposals](docs-recipes/README.md#multisignature-accounts).
 
+## List asset IDs
+
+`client.query_all_assets()` and `client.query_all_assets_owned_by_account(account_id)`
+ask Torii for IDs only. The second method filters by the full account ID on
+the peer. Both handle assets whose definition and owner belong to different
+domains. The [wire test](tests/unit/test_client.py) also covers these two
+queries against the RC2 data model at `4672d14d5`.
+
+Use the matching RC1.5 peer for full records and transactions, including the
+register-and-mint recipe. RC2 changed the asset value and registration
+formats and removed Store assets.
+
 ## Changing a built-in chain parameter
 
 Build an instruction with the field name and an integer value. Constructing it

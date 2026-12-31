@@ -43,27 +43,46 @@ def endpoint(response, status=200, *, prefix=""):
 
 
 def test_asset_id_projection():
-    # SCALE QueryResponse::Iterable with one AssetId and no continuation.
-    # The AssetId selector and batch format are shared by rc.1.5 and rc.2.0.
+    # Captured from the data model in the reported RC2 revision 4672d14d5.
+    # SignedQuery::decode_all validated each POST. The RC2 predicate and
+    # selector ran on apple (123) and pear (456), then QueryResponse::Iterable
+    # encoded the results. Split the frames at ID boundaries for readability.
     domain = b"\x28wonderland"
     public_key = b"\x00\x80" + bytes.fromhex(account_id.split("@")[0][6:])
     owner = domain + public_key
-    asset_id = owner + domain + b"\x14apple"
-    response = b"\x01\x04\x0a\x04" + asset_id + bytes(9)
-    with endpoint(response) as (client, requests):
-        assert client.query_all_assets() == [f"apple##{account_id}"]
-        assert client.query_all_assets_owned_by_account(account_id) == [
-            f"apple##{account_id}"
-        ]
+    other = b"\x18garden" + public_key
+    apple = owner + domain + b"\x14apple"
+    pear = other + domain + b"\x10pear"
+    garden_id = account_id.replace("@wonderland", "@garden")
+    apple_id = f"apple##{account_id}"
+    pear_id = f"pear#wonderland#{garden_id}"
+
     # QueryRequest::Start(FindAssets), conjunction, selector tuple [Id(Atom)],
     # followed by default pagination, sorting and fetch size.
-    find_assets = bytes.fromhex("010202")
+    find_assets = owner + bytes.fromhex("010202")
     select_id = bytes.fromhex("040100") + bytes(11)
-    owner_predicate = bytes.fromhex("040001010000") + owner
-    assert len(requests) == 2
-    assert all(request[:2] == ("POST", "/query") for request in requests)
-    assert requests[0][2].endswith(owner + find_assets + b"\x00" + select_id)
-    assert requests[1][2].endswith(owner + find_assets + owner_predicate + select_id)
+    by_owner = bytes.fromhex("040001010000")
+    with endpoint(bytes.fromhex("01040a08") + apple + pear + bytes(9)) as (
+        client,
+        requests,
+    ):
+        assert client.query_all_assets() == [apple_id, pear_id]
+    (request,) = requests
+    assert request[:2] == ("POST", "/query")
+    assert request[2].endswith(find_assets + b"\x00" + select_id)
+
+    for account, encoded, asset, expected in [
+        (account_id, owner, apple, apple_id),
+        (garden_id, other, pear, pear_id),
+    ]:
+        with endpoint(bytes.fromhex("01040a04") + asset + bytes(9)) as (
+            client,
+            requests,
+        ):
+            assert client.query_all_assets_owned_by_account(account) == [expected]
+        (request,) = requests
+        assert request[:2] == ("POST", "/query")
+        assert request[2].endswith(find_assets + by_owner + encoded + select_id)
 
 
 def test_status():

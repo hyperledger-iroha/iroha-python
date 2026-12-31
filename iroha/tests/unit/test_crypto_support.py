@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Test to check cryptographic functions"""
 
 from iroha import IrohaCrypto, ed25519_sha2

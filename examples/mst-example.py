@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 # this code was originally coded by user: Leo (@iptelephony)
 
 """

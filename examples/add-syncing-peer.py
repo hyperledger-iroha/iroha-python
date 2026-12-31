@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """
 This example demonstrates how to add new peer, when new peer is syncing node.
 Details about how to add new peer to the network are here:

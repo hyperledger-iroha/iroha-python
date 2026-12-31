@@ -25,5 +25,7 @@ pip install dist/iroha*.whl
 
 ## Releases
 
-Pushing a `v1*` tag such as `v1.6.0.3` builds version `1.6.0.3` with `build-package.sh` and publishes it to PyPI.
-Pull requests and pushes to `iroha1-main` run the same build and tests without publishing.
+Only the [Iroha 1 tag workflow](../.github/workflows/iroha1-release.yml) publishes to PyPI.
+Pushing `v1.6.0.3`, for example, builds and tests version `1.6.0.3` with
+`build-package.sh` and publishes that sdist and wheel. Pull requests and pushes to
+`iroha1-main` run the same build and tests. Jenkins uploads its wheels to Nexus.

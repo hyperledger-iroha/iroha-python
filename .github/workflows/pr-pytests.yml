@@ -2,14 +2,21 @@ name: Iroha2:PR::Pytests
 
 on:
   workflow_call:
+    inputs:
+      development:
+        description: Check the tip of the Iroha 2 branch tracked in Cargo.toml
+        type: boolean
+        default: false
   push:
     branches: [main]
-  repository_dispatch:
-    types: [dispatch-event]
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
 env:
+  SDK_TOOLCHAIN: "1.88.0"
   TOOLCHAIN_VER: nightly-2024-09-09
   IROHA_BRANCH: v2.0.0-rc.1.5
 
@@ -26,14 +33,33 @@ jobs:
           python-version: ${{ matrix.python-version }}
       - name: Checkout code
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Install dependencies
         run: python -m pip install tomli-w
-      - name: Checkout irohad repo code
-        run: git clone --depth 1 https://github.com/hyperledger-iroha/iroha.git -b ${{ env.IROHA_BRANCH }} iroha_daemon
-      - name: Install correct rust version
-        run: rustup install ${{ env.TOOLCHAIN_VER }} && rustup component add rust-src --toolchain ${{ env.TOOLCHAIN_VER }}
-      - name: Set toolchain
-        run: rustup default ${{ env.TOOLCHAIN_VER }}
+      - name: Install SDK toolchain
+        run: rustup toolchain install "$SDK_TOOLCHAIN" --profile minimal
+      - name: Refresh the Iroha dependency in the development checkout only
+        if: inputs.development
+        run: cargo +"$SDK_TOOLCHAIN" update -p iroha
+      - name: Identify the peer revision used by the SDK
+        id: peer
+        run: python .github/scripts/peer_revision.py >> "$GITHUB_OUTPUT"
+      - name: Check out the development commit or the release tag
+        uses: actions/checkout@v4
+        with:
+          repository: hyperledger-iroha/iroha
+          ref: ${{ inputs.development && steps.peer.outputs.revision || env.IROHA_BRANCH }}
+          path: iroha_daemon
+          persist-credentials: false
+      - name: Require the daemon and SDK to use the same commit
+        env:
+          REVISION: ${{ steps.peer.outputs.revision }}
+        run: test "$(git -C iroha_daemon rev-parse HEAD)" = "$REVISION"
+      - name: Install and select the peer toolchain
+        run: |
+          rustup toolchain install "$TOOLCHAIN_VER" --component rust-src
+          rustup override set --path iroha_daemon "$TOOLCHAIN_VER"
       - name: Build irohad
         working-directory: iroha_daemon
         run: |
@@ -55,11 +81,14 @@ jobs:
           cargo update --manifest-path wasm/Cargo.toml -p dlmalloc --precise 0.2.6
           cargo run --locked --release --bin iroha_wasm_builder -- build ./wasm/libs/default_executor --optimize --out-file ./defaults/executor.wasm
       - name: Build and install the Python SDK
+        env:
+          RUSTUP_TOOLCHAIN: ${{ env.SDK_TOOLCHAIN }}
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install 'maturin>=1.3,<2' pytest faker allure-pytest pytest-cov
           .venv/bin/maturin build --locked --interpreter .venv/bin/python --out "$RUNNER_TEMP/iroha-wheels"
           .venv/bin/python -m pip install "$RUNNER_TEMP"/iroha-wheels/iroha2-*.whl
+          cp Cargo.lock "$RUNNER_TEMP/iroha-wheels/"
       - name: Set up the network
         id: network
         working-directory: iroha_daemon
@@ -67,9 +96,17 @@ jobs:
       - name: Run tests
         run: .venv/bin/python -m pytest --cov=. --cov-report xml:coverage-reports/coverage.xml tests/
       - name: Tear down the network
-        if: always() && steps.network.outcome == 'success'
+        if: always() && (steps.network.outcome == 'success' || steps.network.outcome == 'failure')
         working-directory: iroha_daemon
         run: python scripts/test_env.py cleanup
+      - name: Save the tested development wheel and its lockfile
+        if: inputs.development
+        uses: actions/upload-artifact@v4
+        with:
+          name: iroha2-development-${{ steps.peer.outputs.revision }}
+          path: ${{ runner.temp }}/iroha-wheels/
+          if-no-files-found: error
+          retention-days: 7
       - name: Upload coverage report
         uses: actions/upload-artifact@v4
         with:

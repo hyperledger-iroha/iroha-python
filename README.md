@@ -75,3 +75,14 @@ python -m pytest tests/
 The [benchmark guide](benchmarks/README.md) covers eight operations, rate
 limits, concurrent submissions and a local status endpoint. Run it only on
 the disposable test network. Each operation writes to the ledger.
+
+## Check upstream changes
+
+The weekly [development check](.github/workflows/upstream.yml) and
+`dispatch-event` builds update the lockfile in the runner and test the wheel
+against the corresponding Iroha 2 commit. Successful runs retain that wheel
+and lockfile for seven days. To notify maintainers of a failure, set the
+repository variable `IROHA_MAINTAINERS` to space-separated GitHub handles
+including the `@` prefix. The workflow opens one issue per unresolved failure.
+Only the [release workflow](.github/workflows/main.yml) publishes to PyPI.
+It requires a matching `v2` release tag and a passing test suite.

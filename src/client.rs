@@ -107,6 +107,18 @@ impl Client {
         Ok(result.into())
     }
 
+    /// Build and sign a transaction locally, without submitting it to Torii.
+    fn build_transaction(
+        &self,
+        py: Python<'_>,
+        instructions: PyObject,
+        metadata: Option<&PyDict>,
+    ) -> PyResult<PySignedTransaction> {
+        let instructions = extract_instructions(py, instructions)?;
+        let metadata = metadata::from_dict(metadata)?;
+        Ok(self.client.build_transaction(instructions, metadata).into())
+    }
+
     /// Submit instructions and return the transaction hash without waiting for a block.
     fn submit_executable(
         &self,

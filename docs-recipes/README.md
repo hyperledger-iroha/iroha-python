@@ -227,3 +227,21 @@ approver_client.submit_executable_only_success(approval)
 a single instruction or a nonempty sequence. A committed approval can still
 leave the proposal below quorum. Check the resulting ledger state before
 repeating the operation.
+
+## Build a signed transaction offline
+
+Use `client.build_transaction(instructions, metadata=None)` with one
+instruction or a nonempty sequence. It signs locally and returns a
+`SignedTransaction`. To inspect the encoded result, run the
+[transaction example](../examples/sign_tx.py). The
+[message example](../examples/sign_email.py) signs a digest and obtains
+the raw bytes with `bytes(signature)`. Both use disposable keys.
+
+```sh
+python examples/sign_tx.py
+python examples/sign_email.py
+```
+
+A regular RC1.5 account ID includes one public key. The protocol has no
+instruction to mint or burn signatories on that ID. For approvals by
+multiple signers, use the [multisignature instructions](#multisignature-accounts).

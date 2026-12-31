@@ -1,31 +1,29 @@
 # Copyright contributors to Hyperledger Iroha.
 # SPDX-License-Identifier: Apache-2.0
 
-# Import dependency
-import iroha2
+"""Build, sign and decode an Iroha 2 transaction without sending it."""
 
-# Example signed transaction, encoded with SCALE codec and represented as hex string:
-encoded_transaction = "010400807233bfc89dcbd68c19fde6ce6158225298ec1131b6a130d1aeb454c1ab5183c00101b65301ad504ea1430c171379ed45226bfc5fe770a216815654e20491626bbf857247bee73f6790314f892ed1a3e4c18cc6815ce9ff85ce956e0f9ab46605bc093962fb8f8e01000028776f6e6465726c616e6414616c6963650008000d09020c786f7228776f6e6465726c616e6401000000020d1402000000000000000002000000000000000d08030c786f7228776f6e6465726c616e6428776f6e6465726c616e6414616c69636501a0860100000000000000"
+from iroha2 import Client, Instruction, KeyPair, SignedTransaction
 
-# Example ed25519 key pair
-key_pair = iroha2.KeyPair.from_json("""
-{
-  "public_key": "ed0120BA85186D0F8C995F8DEA6C95B3EDA321C88C983D4F6B28E079CC121B40AA8E00",
-  "private_key": {
-    "algorithm": "ed25519",
-    "payload": "1b9068cd9b4acaabf1e8c66c622d9bd15ff3b04099819b750e3987be73d2096fba85186d0f8c995f8dea6c95b3eda321c88c983d4f6b28e079cc121b40aa8e00"
-  }
-}
-""")
 
-# Decode the transaction:
-transaction = iroha2.SignedTransaction.decode_hex(encoded_transaction)
+def sign_registration(client, domain):
+    transaction = client.build_transaction(
+        Instruction.register_domain(domain), metadata={"purpose": "example"}
+    )
+    return transaction.encode_hex()
 
-# Sign the transaction with the provided private key:
-transaction.append_signature(key_pair)
 
-# Re-encode the transaction:
-re_encoded_transaction = transaction.encode_hex()
-
-# Retrieve the encoded Hex string of the transaction:
-print(f"Signed and encoded transaction:\n{re_encoded_transaction}")
+if __name__ == "__main__":
+    key_pair = KeyPair.random()
+    client = Client.create(
+        key_pair=key_pair,
+        account_id=f"{key_pair.public_key}@wonderland",
+        web_login="demo",
+        password="demo",
+        api_url="http://127.0.0.1:8080/",
+        chain_id="00000000-0000-0000-0000-000000000000",
+    )
+    encoded = sign_registration(client, "garden")
+    decoded = SignedTransaction.decode_hex(encoded)
+    print("Signed by", decoded.authority())
+    print("Signed transaction", decoded.encode_hex())

@@ -1,25 +1,39 @@
 #!/usr/bin/env python3
+#
+# Copyright Soramitsu Co., Ltd. All Rights Reserved.
+# SPDX-License-Identifier: Apache-2.0
+#
+"""Regenerate the checked-in Python modules with the pinned grpcio-tools."""
 
-from six.moves import getoutput
-import os.path
-from os import chdir
+from pathlib import Path
+import re
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
 
-directory = os.path.dirname(os.path.abspath(__file__))
-chdir(directory)
-print('Working directory set to {}'.format(directory))
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / 'schema'
+PACKAGE = ROOT / 'iroha'
 
-proto_path = os.path.join('..', 'schema')
-python_out = os.path.join('..', 'iroha')
-out_pb2 = os.path.join(python_out, '*pb2*.py')
-protos = os.path.join(proto_path, '*.proto')
-endpoint_proto = os.path.join(proto_path, 'endpoint.proto')
 
-print(getoutput('protoc --proto_path={} --python_out={} {}'.
-                format(proto_path, python_out, protos)))
-print(getoutput('python -m grpc_tools.protoc --proto_path={} \
-	--python_out={} --grpc_python_out={} {}'.
-                format(proto_path, python_out, python_out, endpoint_proto)))
+def main():
+    protoc = [sys.executable, '-m', 'grpc_tools.protoc', f'--proto_path={SCHEMA}']
+    # Stage both compiler runs and import fixes before touching the package.
+    with TemporaryDirectory(dir=PACKAGE) as tmp:
+        subprocess.run([*protoc, f'--python_out={tmp}', *sorted(SCHEMA.glob('*.proto'))],
+                       check=True)
+        subprocess.run([*protoc, f'--grpc_python_out={tmp}', SCHEMA / 'endpoint.proto'],
+                       check=True)
 
-print(getoutput('sed -i.bak \'s/^\\(import.*_pb2\\)/from . \\1/\' {}'.
-                format(out_pb2)))
-print('Done.')
+        modules = list(Path(tmp).glob('*.py'))
+        for module in modules:
+            source = module.read_text(encoding='utf-8')
+            source = re.sub(r'^import (\w+_pb2)\b', r'from . import \1', source,
+                            flags=re.MULTILINE)
+            module.write_text(source, encoding='utf-8', newline='\n')
+        for module in modules:
+            module.replace(PACKAGE / module.name)
+
+
+if __name__ == '__main__':
+    main()

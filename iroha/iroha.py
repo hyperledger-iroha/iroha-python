@@ -9,6 +9,7 @@ import nacl.signing as ed25519_sha2
 import hashlib
 import binascii
 import grpc
+from math import isfinite as _isfinite
 import time
 import re
 import os
@@ -370,7 +371,7 @@ class Iroha(object):
 
 class IrohaGrpc(object):
     """
-    Possible implementation of gRPC transport to Iroha
+    Iroha transport. Use as a context manager or call close() when done.
     """
 
     def __init__(self, address=None, timeout=None, secure=False, root_certificates=None, private_key=None, certificate_chain=None, *, max_message_length=None):
@@ -407,6 +408,16 @@ class IrohaGrpc(object):
             self._channel)
         self._query_service_stub = endpoint_pb2_grpc.QueryService_v1Stub(
             self._channel)
+
+    def close(self):
+        """Cancel outstanding RPCs on this client and release its channel."""
+        self._channel.close()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc_value, traceback):
+        self.close()
 
     def send_tx(self, transaction, timeout=None):
         """
@@ -450,69 +461,96 @@ class IrohaGrpc(object):
 
     def send_blocks_stream_query(self, query, timeout=None):
         """
-        Send a query for blocks stream to Iroha
-        :param query: protobuf BlocksQuery
-        :param timeout: timeout for network I/O operations in seconds
-        :return: an iterable over a stream of blocks
+        Subscribe to new commits. Closing the generator cancels the RPC.
+        To interrupt a blocked read from another thread, call close() on
+        a dedicated IrohaGrpc client. No automatic resubscription occurs.
+        :param query: signed protobuf BlocksQuery
+        :param timeout: deadline for the entire stream in seconds
+        :return: a generator of BlockQueryResponse messages
         :raise: grpc.RpcError with .code() available in case of any error
         """
-        if not timeout:
+        if timeout is None:
             timeout = self._timeout
-        response = self._query_service_stub.FetchCommits(
-            query, timeout=timeout)
-        for block in response:
-            yield block
+        response = self._query_service_stub.FetchCommits(query, timeout=timeout)
+        try:
+            for block in response:
+                yield block
+        finally:
+            response.cancel()
 
-    def tx_status(self, transaction, timeout=None):
-        """
-        Request a status of a transaction
-        :param transaction: the transaction, which status is about to be known
-        :param timeout: timeout for network I/O operations in seconds
-        :return: a tuple with the symbolic status description,
-        integral status code, and error code (will be 0 if no error occurred)
-        :raise: grpc.RpcError with .code() available in case of any error
-        """
-        if not timeout:
-            timeout = self._timeout
+    @staticmethod
+    def _status_request(transaction_hash):
+        """Build a status request from raw hash bytes or a hex string."""
         request = endpoint_pb2.TxStatusRequest()
-        request.tx_hash = binascii.hexlify(IrohaCrypto.hash(transaction))
-        response = self._command_service_stub.Status(request, timeout=timeout)
+        if isinstance(transaction_hash, bytes):
+            request.tx_hash = binascii.hexlify(transaction_hash)
+        else:
+            request.tx_hash = transaction_hash.encode('utf-8')
+        return request
+
+    def tx_status(self, transaction, timeout=None, *, wait_for_ready=False):
+        """
+        Request the current status of a transaction without submitting it.
+        :param transaction: the original transaction
+        :param timeout: deadline in seconds, defaults to the client timeout
+        :param wait_for_ready: wait for connectivity within the deadline
+        :return: a tuple of status name, status code and error code
+        :raise: grpc.RpcError if the status request fails
+        """
+        return self.tx_hash_status(IrohaCrypto.hash(transaction), timeout,
+                                   wait_for_ready=wait_for_ready)
+
+    def tx_hash_status(self, transaction_hash, timeout=None, *, wait_for_ready=False):
+        """
+        Look up a transaction after a disconnect, even if only its hash was saved.
+        :param transaction_hash: raw hash bytes or a hex string
+        :param timeout: deadline in seconds, defaults to the client timeout
+        :param wait_for_ready: wait for connectivity within the deadline
+        :return: a tuple of status name, status code and error code
+        :raise: ValueError if waiting without a positive, finite timeout
+        :raise: grpc.RpcError if the status request fails
+        """
+        if timeout is None:
+            timeout = self._timeout
+        options = {}
+        if wait_for_ready:
+            if timeout is None or not _isfinite(timeout) or timeout <= 0:
+                raise ValueError('wait_for_ready requires a positive, finite timeout')
+            options['wait_for_ready'] = True
+        request = self._status_request(transaction_hash)
+        response = self._command_service_stub.Status(request, timeout=timeout, **options)
         return self._parse_tx_status(response)
 
     def tx_status_stream(self, transaction, timeout=None):
         """
-        Generator of transaction statuses from status stream
-        :param transaction: the transaction, which status is about to be known
-        :param timeout: timeout for network I/O operations in seconds
-        :return: an iterable over a series of tuples with symbolic status description,
-        integral status code, and error code (will be 0 if no error occurred)
-        :raise: grpc.RpcError with .code() available in case of any error
+        Stream status changes for a transaction. Closing the generator cancels
+        the RPC. If the stream disconnects, use tx_status to check the outcome.
+        :param transaction: the original transaction
+        :param timeout: deadline for the entire stream in seconds
+        :return: a generator of tuples of status name, status code and error code
+        :raise: grpc.RpcError if the stream fails
         """
         tx_hash = IrohaCrypto.hash(transaction)
         yield from self.tx_hash_status_stream(tx_hash, timeout)
 
     def tx_hash_status_stream(self, transaction_hash: "str or bytes", timeout=None):
         """
-        Generator of transaction statuses from status stream
-        :param transaction_hash: the hash of transaction, which status is about to be known
-        :param timeout: timeout for network I/O operations in seconds
-        :return: an iterable over a series of tuples with symbolic status description,
-        integral status code, and error code (will be 0 if no error occurred)
-        :raise: grpc.RpcError with .code() available in case of any error
+        Stream status changes by transaction hash. Closing the generator cancels
+        the RPC. If the stream disconnects, use tx_hash_status to check the outcome.
+        :param transaction_hash: raw hash bytes or a hex string
+        :param timeout: deadline for the entire stream in seconds
+        :return: a generator of tuples of status name, status code and error code
+        :raise: grpc.RpcError if the stream fails
         """
-        if not timeout:
+        if timeout is None:
             timeout = self._timeout
-        request = endpoint_pb2.TxStatusRequest()
-        if isinstance(transaction_hash, bytes):
-            request.tx_hash = binascii.hexlify(transaction_hash)
-        else:
-            request.tx_hash = transaction_hash.encode('utf-8')
-        response = self._command_service_stub.StatusStream(
-            request, timeout=timeout)
-        for status in response:
-            status_name, status_code, error_code = self._parse_tx_status(
-                status)
-            yield status_name, status_code, error_code
+        request = self._status_request(transaction_hash)
+        response = self._command_service_stub.StatusStream(request, timeout=timeout)
+        try:
+            for status in response:
+                yield self._parse_tx_status(status)
+        finally:
+            response.cancel()
 
     @staticmethod
     def _parse_tx_status(response):

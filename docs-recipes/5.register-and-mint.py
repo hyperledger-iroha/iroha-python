@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Create a numeric asset and mint five units on the disposable Iroha 2 network."""
 
 from iroha2 import Instruction

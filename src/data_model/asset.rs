@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use rust_decimal::{prelude::FromPrimitive, Decimal};
 
 use iroha_data_model::asset::{

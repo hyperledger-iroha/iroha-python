@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use pyo3::prelude::*;
 
 use super::PyMirror;

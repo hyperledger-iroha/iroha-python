@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Register a domain once on the disposable Iroha 2 network."""
 
 from iroha2 import Instruction

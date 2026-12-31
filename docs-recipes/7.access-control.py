@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Grant and remove one domain-scoped permission on a disposable network."""
 
 import json

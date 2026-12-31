@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Check registration examples against the installed SDK without a peer."""
 
 from pathlib import Path

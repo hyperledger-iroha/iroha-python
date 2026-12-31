@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use iroha_data_model::account::{prelude::*, Account};
 
 use pyo3::{exceptions::PyValueError, prelude::*, types::PyDict};

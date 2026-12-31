@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Fail before publication if the SDK, distribution or peer versions drift."""
 
 import os
@@ -37,3 +40,17 @@ def test_wheel_matches_locked_peer():
     assert f"IROHA_BRANCH: v{peer['version']}" in workflow
     if os.getenv("GITHUB_REF_TYPE") == "tag":
         assert os.environ["GITHUB_REF_NAME"] == f"v{peer['version']}"
+
+
+def test_wheel_contains_project_license():
+    from importlib.metadata import distribution
+
+    sdk = distribution("iroha2")
+    assert sdk.metadata["Author"] == "Hyperledger Iroha Contributors"
+    assert (
+        sdk.metadata.get("License-Expression") or sdk.metadata["License"]
+    ) == "Apache-2.0"
+    licenses = [path for path in sdk.files if path.name == "LICENSE"]
+    assert any(
+        path.read_binary() == (ROOT / "LICENSE").read_bytes() for path in licenses
+    )

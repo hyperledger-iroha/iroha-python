@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Check the actual SDK requests against a disposable loopback HTTP endpoint."""
 
 from contextlib import contextmanager

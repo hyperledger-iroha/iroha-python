@@ -2,6 +2,7 @@
 name = "iroha-python"
 version = "2.0.0-rc.1.post.5"
 edition = "2021"
+license = "Apache-2.0"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 [lib]

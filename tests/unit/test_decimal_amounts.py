@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Verify exact RC1.5 numeric amounts on assets and signed instructions."""
 
 from decimal import Decimal, localcontext

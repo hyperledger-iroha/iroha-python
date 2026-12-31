@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 //! Conversion between Python dictionaries and Iroha 2 metadata.
 use iroha_data_model::prelude::{Metadata, Name};
 use iroha_primitives::json::Json;

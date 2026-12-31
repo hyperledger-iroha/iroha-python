@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Check access control against the SDK's pinned RC1.5 wire format."""
 
 import json

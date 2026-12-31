@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Run with the Iroha 2 rc.1.5 disposable network configured in tests."""
 
 from uuid import uuid4

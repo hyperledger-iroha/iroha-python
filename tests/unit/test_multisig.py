@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """Check RC1.5 multisig instructions inside signed SDK transactions."""
 
 import json

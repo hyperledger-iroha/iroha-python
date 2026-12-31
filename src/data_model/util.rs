@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 #[macro_export]
 macro_rules! mirror_fieldless_enum {
     (

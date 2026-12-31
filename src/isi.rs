@@ -1,3 +1,6 @@
+// Copyright contributors to Hyperledger Iroha.
+// SPDX-License-Identifier: Apache-2.0
+
 use crate::data_model::metadata;
 use iroha::executor_data_model::isi::multisig::{MultisigApprove, MultisigPropose};
 use iroha_crypto::HashOf;

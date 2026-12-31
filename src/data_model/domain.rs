@@ -13,6 +13,8 @@ mirror_struct! {
     DomainId
 }
 
+super::util::id_methods!(PyDomainId, DomainId, "domain");
+
 #[pymethods]
 impl PyDomainId {
     #[new]
@@ -32,7 +34,7 @@ impl PyDomainId {
     fn set_name(&mut self, name: &str) -> PyResult<()> {
         self.0.name = name
             .parse()
-            .map_err(|e| PyValueError::new_err(format!("Invalid AssedDefinitionId name: {e}")))?;
+            .map_err(|e| PyValueError::new_err(format!("Invalid domain name: {e}")))?;
         Ok(())
     }
 }

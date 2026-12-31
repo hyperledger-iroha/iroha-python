@@ -245,3 +245,24 @@ python examples/sign_email.py
 A regular RC1.5 account ID includes one public key. The protocol has no
 instruction to mint or burn signatories on that ID. For approvals by
 multiple signers, use the [multisignature instructions](#multisignature-accounts).
+
+## Work with identifiers
+
+Queries and instructions accept a domain, account, asset definition or
+asset ID as text or as the corresponding Python object. Use `from_string`
+to parse the IDs returned by list queries. Typed IDs compare by value.
+For example, to build a mint instruction for an existing account, use
+the following with its full `account_id`.
+
+```python
+from iroha2 import AccountId, AssetId, Instruction
+
+owner = AccountId.from_string(account_id)
+holding = AssetId("apple#wonderland", owner)
+assert holding.account_id == owner
+mint = Instruction.mint_asset(value=5, asset_id=holding)
+```
+
+Pass `holding` to `client.query_asset(holding)` to read the record after
+the transaction commits. IDs are mutable. For dictionary keys use
+`str(holding)` to capture the current identifier.

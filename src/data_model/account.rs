@@ -14,6 +14,8 @@ mirror_struct! {
     AccountId
 }
 
+super::util::id_methods!(PyAccountId, AccountId, "account");
+
 #[pymethods]
 impl PyAccountId {
     #[new]

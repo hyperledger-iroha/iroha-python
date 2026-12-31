@@ -17,7 +17,9 @@ use pyo3::{
 };
 use std::{num::NonZeroU64, str::FromStr};
 
-use crate::data_model::asset::{numeric_value, PyNewAssetDefinition};
+use crate::data_model::account::PyAccountId;
+use crate::data_model::asset::{numeric_value, PyAssetId, PyNewAssetDefinition};
+use crate::data_model::domain::PyDomainId;
 
 // Use the same (name, JSON text) token format as register_role. The RC1 Json
 // conversion can turn malformed JSON into a string, so verify the encoded value.
@@ -64,12 +66,11 @@ impl PyInstruction {
     #[pyo3(signature = (account_id, instructions, *, transaction_ttl_ms=None))]
     fn multisig_propose(
         py: Python<'_>,
-        account_id: &str,
+        account_id: &PyAny,
         instructions: PyObject,
         transaction_ttl_ms: Option<&PyAny>,
     ) -> PyResult<Self> {
-        let account =
-            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let account = PyAccountId::extract_id(account_id)?;
         let instructions = extract_instructions(py, instructions)?;
         let ttl =
             match transaction_ttl_ms {
@@ -102,11 +103,10 @@ impl PyInstruction {
     #[staticmethod]
     fn multisig_approve(
         py: Python<'_>,
-        account_id: &str,
+        account_id: &PyAny,
         instructions: PyObject,
     ) -> PyResult<Self> {
-        let account =
-            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let account = PyAccountId::extract_id(account_id)?;
         let hash = HashOf::new(&extract_instructions(py, instructions)?);
         Ok(Self(MultisigApprove::new(account, hash).into()))
     }
@@ -159,9 +159,9 @@ impl PyInstruction {
 
     #[staticmethod]
     /// Create an instruction for registering a new domain.
-    fn register_domain(domain_id: &str, metadata: Option<&PyDict>) -> PyResult<PyInstruction> {
+    fn register_domain(domain_id: &PyAny, metadata: Option<&PyDict>) -> PyResult<PyInstruction> {
         let new_domain_object = NewDomain {
-            id: DomainId::from_str(domain_id).map_err(|e| PyValueError::new_err(e.to_string()))?,
+            id: PyDomainId::extract_id(domain_id)?,
             logo: None,
             metadata: metadata::from_dict(metadata)?,
         };
@@ -170,11 +170,9 @@ impl PyInstruction {
 
     #[staticmethod]
     /// Create an instruction for registering a new account.
-    fn register_account(account_id: &str, metadata: Option<&PyDict>) -> PyResult<PyInstruction> {
-        let new_account_object = Account::new(
-            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?,
-        )
-        .with_metadata(metadata::from_dict(metadata)?);
+    fn register_account(account_id: &PyAny, metadata: Option<&PyDict>) -> PyResult<PyInstruction> {
+        let new_account_object = Account::new(PyAccountId::extract_id(account_id)?)
+            .with_metadata(metadata::from_dict(metadata)?);
         return Ok(PyInstruction(Register::account(new_account_object).into()));
     }
 
@@ -182,20 +180,13 @@ impl PyInstruction {
     #[staticmethod]
     #[pyo3(signature = (asset_definition_id, value_type=None, metadata=None, *, mintable=None))]
     fn register_asset_definition(
-        py: Python<'_>,
-        asset_definition_id: PyObject,
+        asset_definition_id: &PyAny,
         value_type: Option<&PyAny>,
         metadata: Option<&PyDict>,
         mintable: Option<&PyAny>,
     ) -> PyResult<PyInstruction> {
-        let definition = PyNewAssetDefinition::new(
-            py,
-            asset_definition_id,
-            value_type,
-            mintable,
-            None,
-            metadata,
-        )?;
+        let definition =
+            PyNewAssetDefinition::new(asset_definition_id, value_type, mintable, None, metadata)?;
         Ok(PyInstruction(
             Register::asset_definition(definition.0).into(),
         ))
@@ -203,47 +194,22 @@ impl PyInstruction {
 
     /// Register a Store asset whose value is a metadata dictionary.
     #[staticmethod]
-    fn register_store_asset(asset_id: &str, metadata: &PyDict) -> PyResult<Self> {
-        let id =
-            AssetId::from_str(asset_id).map_err(|err| PyValueError::new_err(err.to_string()))?;
+    fn register_store_asset(asset_id: &PyAny, metadata: &PyDict) -> PyResult<Self> {
+        let id = PyAssetId::extract_id(asset_id)?;
         let asset = Asset::new(id, AssetValue::Store(metadata::from_dict(Some(metadata))?));
         Ok(Self(Register::asset(asset).into()))
     }
 
-    /* TODO(Sam): Replace this with explicit functions.
-    #[staticmethod]
-    /// Create an instruction to transfer ownership of an object
-    /// Currently supported are: AssetDefinition and Domain
-    fn transfer_ownership(
-        py: Python<'_>,
-        object: PyObject,
-        from: PyAccountId,
-        to: PyAccountId,
-    ) -> PyResult<PyInstruction> {
-        let (from, to) = (from.0, to.0);
-
-        if let Ok(asset_definition_id) = object.extract::<PyAssetDefinitionId>(py) {
-            return Ok(PyInstruction(
-                Transfer::asset_definition(from, asset_definition_id.0, to).into(),
-            ));
-        }
-
-        if let Ok(domain_id) = object.extract::<PyDomainId>(py) {
-            return Ok(PyInstruction(
-                Transfer::domain(from, domain_id.0, to).into(),
-            ));
-        }
-
-        Err(PyValueError::new_err(
-            "Only transferring ownership of accounts, asset definitions and domains is supported",
-        ))
-    }*/
-
     #[staticmethod]
     // Transfer asset value from one account to another
-    fn transfer(py: Python<'_>, value: PyObject, from: &str, to: &str) -> PyResult<PyInstruction> {
-        let from = AssetId::from_str(from).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let to = AccountId::from_str(to).map_err(|e| PyValueError::new_err(e.to_string()))?;
+    fn transfer(
+        py: Python<'_>,
+        value: PyObject,
+        from: &PyAny,
+        to: &PyAny,
+    ) -> PyResult<PyInstruction> {
+        let from = PyAssetId::extract_id(from)?;
+        let to = PyAccountId::extract_id(to)?;
 
         let value = numeric_value(value.as_ref(py))?;
 
@@ -254,15 +220,11 @@ impl PyInstruction {
 
     #[staticmethod]
     // Mint value to an Asset
-    fn mint_asset(py: Python<'_>, value: PyObject, asset_id: &str) -> PyResult<PyInstruction> {
+    fn mint_asset(py: Python<'_>, value: PyObject, asset_id: &PyAny) -> PyResult<PyInstruction> {
         let value = numeric_value(value.as_ref(py))?;
 
         Ok(PyInstruction(
-            Mint::asset_numeric(
-                value,
-                AssetId::from_str(asset_id).map_err(|e| PyValueError::new_err(e.to_string()))?,
-            )
-            .into(),
+            Mint::asset_numeric(value, PyAssetId::extract_id(asset_id)?).into(),
         ))
     }
 
@@ -271,13 +233,12 @@ impl PyInstruction {
     fn register_role(
         py: Python<'_>,
         role_id: &str,
-        grant_to_account_id: &str,
+        grant_to_account_id: &PyAny,
         permission_tokens: Vec<(&str, &str)>,
     ) -> PyResult<PyInstruction> {
         let mut role = Role::new(
             RoleId::from_str(role_id).map_err(|e| PyValueError::new_err(e.to_string()))?,
-            AccountId::from_str(grant_to_account_id)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            PyAccountId::extract_id(grant_to_account_id)?,
         );
         for token in permission_tokens {
             role = role.add_permission(permission_token(py, token)?);
@@ -297,12 +258,11 @@ impl PyInstruction {
     }
     #[staticmethod]
     /// Create an instruction for granting a role to an account.
-    fn grant_role(role_id: &str, account_id: &str) -> PyResult<PyInstruction> {
+    fn grant_role(role_id: &str, account_id: &PyAny) -> PyResult<PyInstruction> {
         return Ok(PyInstruction(
             Grant::account_role(
                 RoleId::from_str(role_id).map_err(|e| PyValueError::new_err(e.to_string()))?,
-                AccountId::from_str(account_id)
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
+                PyAccountId::extract_id(account_id)?,
             )
             .into(),
         ));
@@ -310,10 +270,9 @@ impl PyInstruction {
 
     #[staticmethod]
     /// Remove a role assignment without deleting the role.
-    fn revoke_role(role_id: &str, account_id: &str) -> PyResult<Self> {
+    fn revoke_role(role_id: &str, account_id: &PyAny) -> PyResult<Self> {
         let role = RoleId::from_str(role_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
-        let account =
-            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let account = PyAccountId::extract_id(account_id)?;
         Ok(Self(Revoke::account_role(role, account).into()))
     }
 
@@ -322,10 +281,9 @@ impl PyInstruction {
     fn grant_permission(
         py: Python<'_>,
         permission: (&str, &str),
-        account_id: &str,
+        account_id: &PyAny,
     ) -> PyResult<Self> {
-        let account =
-            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let account = PyAccountId::extract_id(account_id)?;
         Ok(Self(
             Grant::account_permission(permission_token(py, permission)?, account).into(),
         ))
@@ -336,10 +294,9 @@ impl PyInstruction {
     fn revoke_permission(
         py: Python<'_>,
         permission: (&str, &str),
-        account_id: &str,
+        account_id: &PyAny,
     ) -> PyResult<Self> {
-        let account =
-            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let account = PyAccountId::extract_id(account_id)?;
         Ok(Self(
             Revoke::account_permission(permission_token(py, permission)?, account).into(),
         ))

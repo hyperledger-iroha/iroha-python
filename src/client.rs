@@ -14,17 +14,16 @@ use iroha::config::{BasicAuth, WebLogin};
 use std::num::NonZeroU64;
 use std::str::FromStr;
 
-use crate::data_model::account::PyAccount;
-use crate::data_model::asset::{PyAsset, PyAssetDefinition};
+use crate::data_model::account::{PyAccount, PyAccountId};
+use crate::data_model::asset::{PyAsset, PyAssetDefinition, PyAssetDefinitionId, PyAssetId};
 use crate::data_model::block::*;
 use crate::data_model::crypto::*;
-use crate::data_model::domain::PyDomain;
+use crate::data_model::domain::{PyDomain, PyDomainId};
 use crate::data_model::metadata;
 use crate::data_model::role::*;
 use crate::data_model::tx::*;
 use crate::isi::extract_instructions;
 use iroha_crypto::{Hash, HashOf};
-use iroha_data_model::account::AccountId;
 use iroha_data_model::prelude::*;
 use iroha_data_model::ChainId;
 
@@ -46,7 +45,7 @@ impl Client {
     #[staticmethod]
     fn create(
         key_pair: &PyKeyPair,
-        account_id: &str,
+        account_id: &PyAny,
         web_login: &str,
         password: &str,
         api_url: &str,
@@ -65,8 +64,7 @@ impl Client {
 
         let config = IrohaClientConfig {
             chain: ChainId::from(chain_id),
-            account: AccountId::from_str(account_id)
-                .map_err(|e| PyValueError::new_err(e.to_string()))?,
+            account: PyAccountId::extract_id(account_id)?,
             key_pair: key_pair.clone().into(),
             basic_auth: Some(BasicAuth {
                 web_login: WebLogin::from_str(web_login)
@@ -153,12 +151,10 @@ impl Client {
         .map_err(|err| PyRuntimeError::new_err(format!("Transaction confirmation failed: {err:#}")))
     }
 
-    fn query_all_domains(&self) -> PyResult<Vec<String>> {
-        let val = self
-            .client
-            .query(query::domain::FindDomains)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+    fn query_all_domains(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let val = py
+            .allow_threads(|| self.client.query(query::domain::FindDomains).execute_all())
+            .map_err(|e| PyRuntimeError::new_err(format!("All domains query failed: {e:?}")))?;
 
         let mut items = Vec::new();
         for item in val {
@@ -167,12 +163,14 @@ impl Client {
         Ok(items)
     }
 
-    fn query_all_accounts(&self) -> PyResult<Vec<String>> {
-        let val = self
-            .client
-            .query(query::account::FindAccounts)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+    fn query_all_accounts(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let val = py
+            .allow_threads(|| {
+                self.client
+                    .query(query::account::FindAccounts)
+                    .execute_all()
+            })
+            .map_err(|e| PyRuntimeError::new_err(format!("All accounts query failed: {e:?}")))?;
 
         let mut items = Vec::new();
         for item in val {
@@ -181,16 +179,21 @@ impl Client {
         Ok(items)
     }
 
-    fn query_all_accounts_in_domain(&self, domain_id: &str) -> PyResult<Vec<String>> {
-        let domain = DomainId::from_str(domain_id)
-            .map_err(|err| PyValueError::new_err(format!("Invalid domain ID: {err}")))?;
-        self.client
-            .query(query::account::FindAccounts)
-            .filter_with(|account| account.id.domain.eq(domain))
-            .select_with(|account| account.id)
-            .execute_all()
-            .map(|ids| ids.iter().map(ToString::to_string).collect())
-            .map_err(|err| PyRuntimeError::new_err(format!("Account query failed: {err:?}")))
+    fn query_all_accounts_in_domain(
+        &self,
+        py: Python<'_>,
+        domain_id: &PyAny,
+    ) -> PyResult<Vec<String>> {
+        let domain = PyDomainId::extract_id(domain_id)?;
+        py.allow_threads(|| {
+            self.client
+                .query(query::account::FindAccounts)
+                .filter_with(|account| account.id.domain.eq(domain))
+                .select_with(|account| account.id)
+                .execute_all()
+        })
+        .map(|ids| ids.iter().map(ToString::to_string).collect())
+        .map_err(|err| PyRuntimeError::new_err(format!("Account query failed: {err:?}")))
     }
 
     /// Request only asset IDs. No asset balances or Store values are needed here.
@@ -208,10 +211,9 @@ impl Client {
     fn query_all_assets_owned_by_account(
         &self,
         py: Python<'_>,
-        account_id: &str,
+        account_id: &PyAny,
     ) -> PyResult<Vec<String>> {
-        let account = AccountId::from_str(account_id)
-            .map_err(|err| PyValueError::new_err(format!("Invalid account ID: {err}")))?;
+        let account = PyAccountId::extract_id(account_id)?;
         py.allow_threads(|| {
             self.client
                 .query(query::asset::FindAssets)
@@ -223,12 +225,16 @@ impl Client {
         .map_err(|err| PyRuntimeError::new_err(format!("Account asset ID query failed: {err:?}")))
     }
 
-    fn query_all_asset_definitions(&self) -> PyResult<Vec<String>> {
-        let val = self
-            .client
-            .query(query::asset::FindAssetsDefinitions)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+    fn query_all_asset_definitions(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let val = py
+            .allow_threads(|| {
+                self.client
+                    .query(query::asset::FindAssetsDefinitions)
+                    .execute_all()
+            })
+            .map_err(|e| {
+                PyRuntimeError::new_err(format!("All asset definitions query failed: {e:?}"))
+            })?;
 
         let mut items = Vec::new();
         for item in val {
@@ -238,61 +244,71 @@ impl Client {
     }
 
     /// Return the full domain record, including its metadata or value.
-    fn query_domain(&self, domain_id: &str) -> PyResult<PyDomain> {
-        let id = DomainId::from_str(domain_id)
-            .map_err(|err| PyValueError::new_err(format!("Invalid domain ID: {err}")))?;
-        self.client
-            .query(query::domain::FindDomains)
-            .filter_with(|item| item.id.eq(id))
-            .execute_single()
-            .map(Into::into)
-            .map_err(|err| PyRuntimeError::new_err(format!("Domain query failed: {err:?}")))
+    fn query_domain(&self, py: Python<'_>, domain_id: &PyAny) -> PyResult<PyDomain> {
+        let id = PyDomainId::extract_id(domain_id)?;
+        py.allow_threads(|| {
+            self.client
+                .query(query::domain::FindDomains)
+                .filter_with(|item| item.id.eq(id))
+                .execute_single()
+        })
+        .map(Into::into)
+        .map_err(|err| PyRuntimeError::new_err(format!("Domain query failed: {err:?}")))
     }
 
     /// Return the full account record, including its metadata or value.
-    fn query_account(&self, account_id: &str) -> PyResult<PyAccount> {
-        let id = AccountId::from_str(account_id)
-            .map_err(|err| PyValueError::new_err(format!("Invalid account ID: {err}")))?;
-        self.client
-            .query(query::account::FindAccounts)
-            .filter_with(|item| item.id.eq(id))
-            .execute_single()
-            .map(Into::into)
-            .map_err(|err| PyRuntimeError::new_err(format!("Account query failed: {err:?}")))
+    fn query_account(&self, py: Python<'_>, account_id: &PyAny) -> PyResult<PyAccount> {
+        let id = PyAccountId::extract_id(account_id)?;
+        py.allow_threads(|| {
+            self.client
+                .query(query::account::FindAccounts)
+                .filter_with(|item| item.id.eq(id))
+                .execute_single()
+        })
+        .map(Into::into)
+        .map_err(|err| PyRuntimeError::new_err(format!("Account query failed: {err:?}")))
     }
 
     /// Return the full asset definition record, including its metadata or value.
-    fn query_asset_definition(&self, asset_definition_id: &str) -> PyResult<PyAssetDefinition> {
-        let id = AssetDefinitionId::from_str(asset_definition_id)
-            .map_err(|err| PyValueError::new_err(format!("Invalid asset definition ID: {err}")))?;
-        self.client
-            .query(query::asset::FindAssetsDefinitions)
-            .filter_with(|item| item.id.eq(id))
-            .execute_single()
-            .map(Into::into)
-            .map_err(|err| {
-                PyRuntimeError::new_err(format!("AssetDefinition query failed: {err:?}"))
-            })
+    fn query_asset_definition(
+        &self,
+        py: Python<'_>,
+        asset_definition_id: &PyAny,
+    ) -> PyResult<PyAssetDefinition> {
+        let id = PyAssetDefinitionId::extract_id(asset_definition_id)?;
+        py.allow_threads(|| {
+            self.client
+                .query(query::asset::FindAssetsDefinitions)
+                .filter_with(|item| item.id.eq(id))
+                .execute_single()
+        })
+        .map(Into::into)
+        .map_err(|err| PyRuntimeError::new_err(format!("AssetDefinition query failed: {err:?}")))
     }
 
     /// Return the full asset record, including its metadata or value.
-    fn query_asset(&self, asset_id: &str) -> PyResult<PyAsset> {
-        let id = AssetId::from_str(asset_id)
-            .map_err(|err| PyValueError::new_err(format!("Invalid asset ID: {err}")))?;
-        self.client
-            .query(query::asset::FindAssets)
-            .filter_with(|item| item.id.eq(id))
-            .execute_single()
-            .map(Into::into)
-            .map_err(|err| PyRuntimeError::new_err(format!("Asset query failed: {err:?}")))
+    fn query_asset(&self, py: Python<'_>, asset_id: &PyAny) -> PyResult<PyAsset> {
+        let id = PyAssetId::extract_id(asset_id)?;
+        py.allow_threads(|| {
+            self.client
+                .query(query::asset::FindAssets)
+                .filter_with(|item| item.id.eq(id))
+                .execute_single()
+        })
+        .map(Into::into)
+        .map_err(|err| PyRuntimeError::new_err(format!("Asset query failed: {err:?}")))
     }
 
-    fn query_all_block_headers(&self) -> PyResult<Vec<PyBlockHeader>> {
-        let val = self
-            .client
-            .query(query::block::FindBlockHeaders)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+    fn query_all_block_headers(&self, py: Python<'_>) -> PyResult<Vec<PyBlockHeader>> {
+        let val = py
+            .allow_threads(|| {
+                self.client
+                    .query(query::block::FindBlockHeaders)
+                    .execute_all()
+            })
+            .map_err(|e| {
+                PyRuntimeError::new_err(format!("All block headers query failed: {e:?}"))
+            })?;
 
         let mut items = Vec::new();
         for item in val {
@@ -307,12 +323,10 @@ impl Client {
             .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))
     }
 
-    fn query_all_role_ids(&self) -> PyResult<Vec<String>> {
-        let val = self
-            .client
-            .query(query::role::FindRoleIds)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+    fn query_all_role_ids(&self, py: Python<'_>) -> PyResult<Vec<String>> {
+        let val = py
+            .allow_threads(|| self.client.query(query::role::FindRoleIds).execute_all())
+            .map_err(|e| PyRuntimeError::new_err(format!("All role ids query failed: {e:?}")))?;
 
         let mut items = Vec::new();
         for item in val {
@@ -325,10 +339,9 @@ impl Client {
     fn query_all_permissions_of_account(
         &self,
         py: Python<'_>,
-        account_id: &str,
+        account_id: &PyAny,
     ) -> PyResult<Vec<PyPermission>> {
-        let id =
-            AccountId::from_str(account_id).map_err(|e| PyValueError::new_err(e.to_string()))?;
+        let id = PyAccountId::extract_id(account_id)?;
         py.allow_threads(|| {
             self.client
                 .query(query::permission::FindPermissionsByAccountId { id })
@@ -338,15 +351,21 @@ impl Client {
         .map_err(|e| PyRuntimeError::new_err(format!("Account permission query failed: {e:?}")))
     }
 
-    fn query_all_roles_of_account(&self, account_id: &str) -> PyResult<Vec<String>> {
-        let val = self
-            .client
-            .query(query::role::FindRolesByAccountId {
-                id: AccountId::from_str(account_id)
-                    .map_err(|e| PyValueError::new_err(e.to_string()))?,
+    fn query_all_roles_of_account(
+        &self,
+        py: Python<'_>,
+        account_id: &PyAny,
+    ) -> PyResult<Vec<String>> {
+        let id = PyAccountId::extract_id(account_id)?;
+        let val = py
+            .allow_threads(|| {
+                self.client
+                    .query(query::role::FindRolesByAccountId { id })
+                    .execute_all()
             })
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+            .map_err(|e| {
+                PyRuntimeError::new_err(format!("All roles of account query failed: {e:?}"))
+            })?;
 
         let mut items = Vec::new();
         for item in val {
@@ -355,12 +374,16 @@ impl Client {
         Ok(items)
     }
 
-    fn query_all_transactions(&self) -> PyResult<Vec<PyCommittedTransaction>> {
-        let val = self
-            .client
-            .query(query::transaction::FindTransactions)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+    fn query_all_transactions(&self, py: Python<'_>) -> PyResult<Vec<PyCommittedTransaction>> {
+        let val = py
+            .allow_threads(|| {
+                self.client
+                    .query(query::transaction::FindTransactions)
+                    .execute_all()
+            })
+            .map_err(|e| {
+                PyRuntimeError::new_err(format!("All transactions query failed: {e:?}"))
+            })?;
 
         let mut items = Vec::new();
         for item in val {
@@ -371,17 +394,23 @@ impl Client {
 
     fn query_all_transactions_by_account(
         &self,
-        account_id: &str,
+        py: Python<'_>,
+        account_id: &PyAny,
     ) -> PyResult<Vec<PyCommittedTransaction>> {
-        let val = self
-            .client
-            .query(query::transaction::FindTransactions)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+        let account = PyAccountId::extract_id(account_id)?;
+        let val = py
+            .allow_threads(|| {
+                self.client
+                    .query(query::transaction::FindTransactions)
+                    .execute_all()
+            })
+            .map_err(|e| {
+                PyRuntimeError::new_err(format!("All transactions by account query failed: {e:?}"))
+            })?;
 
         let mut items = Vec::new();
         for item in val {
-            if item.value.payload().authority.to_string() == account_id {
+            if item.value.authority() == &account {
                 items.push(item.into());
             }
         }
@@ -390,13 +419,18 @@ impl Client {
 
     fn query_transaction_by_hash(
         &self,
+        py: Python<'_>,
         tx_hash: [u8; Hash::LENGTH],
     ) -> PyResult<PyCommittedTransaction> {
-        let val = self
-            .client
-            .query(query::transaction::FindTransactions)
-            .execute_all()
-            .map_err(|e| PyRuntimeError::new_err(format!("{e:?}")))?;
+        let val = py
+            .allow_threads(|| {
+                self.client
+                    .query(query::transaction::FindTransactions)
+                    .execute_all()
+            })
+            .map_err(|e| {
+                PyRuntimeError::new_err(format!("Transaction by hash query failed: {e:?}"))
+            })?;
 
         for item in val {
             if item.value.hash() == HashOf::from_untyped_unchecked(Hash::prehashed(tx_hash)) {

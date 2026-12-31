@@ -72,3 +72,34 @@ macro_rules! mirror_struct {
         }
     };
 }
+
+/// Accept either a typed ID or its canonical text. IDs have mutable fields,
+/// so give them value equality without making them hashable in Python.
+macro_rules! id_methods {
+    ($wrapper:ident, $id:ty, $label:literal) => {
+        impl $wrapper {
+            pub(crate) fn extract_id(value: &pyo3::PyAny) -> pyo3::PyResult<$id> {
+                if let Ok(id) = value.extract::<pyo3::PyRef<Self>>() {
+                    return Ok(id.0.clone());
+                }
+                Self::from_string(value.extract()?).map(|id| id.0)
+            }
+        }
+
+        #[pyo3::pymethods]
+        impl $wrapper {
+            #[staticmethod]
+            fn from_string(text: &str) -> pyo3::PyResult<Self> {
+                text.parse().map(Self).map_err(|err| {
+                    pyo3::exceptions::PyValueError::new_err(format!("Invalid {} ID: {err}", $label))
+                })
+            }
+
+            fn __eq__(&self, other: &Self) -> bool {
+                self.0 == other.0
+            }
+        }
+    };
+}
+
+pub(crate) use id_methods;

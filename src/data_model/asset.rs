@@ -24,6 +24,8 @@ mirror_struct! {
     AssetDefinitionId
 }
 
+super::util::id_methods!(PyAssetDefinitionId, AssetDefinitionId, "asset definition");
+
 #[pymethods]
 impl PyAssetDefinitionId {
     #[new]
@@ -149,24 +151,13 @@ mirror_struct! {
 impl PyNewAssetDefinition {
     #[new]
     pub(crate) fn new(
-        py: Python<'_>,
-        id: PyObject,
+        id: &PyAny,
         value_type: Option<&PyAny>,
         mintable: Option<&PyAny>,
         logo: Option<String>,
         metadata: Option<&PyDict>,
     ) -> PyResult<Self> {
-        let id = if let Ok(defn_id) = id.extract::<PyAssetDefinitionId>(py) {
-            defn_id.into()
-        } else if let Ok(str_id) = id.extract::<&str>(py) {
-            str_id
-                .parse()
-                .map_err(|e| PyValueError::new_err(format!("Invalid AssetDefinition id: {e}")))?
-        } else {
-            return Err(PyValueError::new_err(
-                "Invalid AssetDefinition id, expected AssetDefinitionId or a string",
-            ));
-        };
+        let id = PyAssetDefinitionId::extract_id(id)?;
         let value_type = value_type
             .map(definition_type)
             .transpose()?
@@ -191,14 +182,8 @@ impl PyNewAssetDefinition {
     }
 
     #[setter]
-    fn set_id(&mut self, py: Python<'_>, id: PyObject) -> PyResult<()> {
-        if let Ok(s) = id.extract::<&str>(py) {
-            self.0.id = s
-                .parse()
-                .map_err(|e| PyValueError::new_err(format!("Invalid AssetDefinition: {e}")))?;
-        } else {
-            self.0.id = id.extract::<PyAssetDefinitionId>(py)?.into();
-        }
+    fn set_id(&mut self, id: &PyAny) -> PyResult<()> {
+        self.0.id = PyAssetDefinitionId::extract_id(id)?;
         Ok(())
     }
 
@@ -253,11 +238,16 @@ mirror_struct! {
     AssetId
 }
 
+super::util::id_methods!(PyAssetId, AssetId, "asset");
+
 #[pymethods]
 impl PyAssetId {
     #[new]
-    fn new(definition_id: PyAssetDefinitionId, account_id: PyAccountId) -> PyResult<Self> {
-        Ok(Self(AssetId::new(definition_id.into(), account_id.into())))
+    fn new(definition_id: &PyAny, account_id: &PyAny) -> PyResult<Self> {
+        Ok(Self(AssetId::new(
+            PyAssetDefinitionId::extract_id(definition_id)?,
+            PyAccountId::extract_id(account_id)?,
+        )))
     }
 
     #[getter]
@@ -362,9 +352,9 @@ fn asset_value(py: Python<'_>, value: PyObject) -> PyResult<AssetValue> {
 #[pymethods]
 impl PyAsset {
     #[new]
-    fn new(py: Python<'_>, id: PyAssetId, value: PyObject) -> PyResult<Self> {
+    fn new(py: Python<'_>, id: &PyAny, value: PyObject) -> PyResult<Self> {
         let value = asset_value(py, value)?;
-        Ok(Self(Asset::new(id.0, value)))
+        Ok(Self(Asset::new(PyAssetId::extract_id(id)?, value)))
     }
 
     #[getter]
@@ -373,8 +363,9 @@ impl PyAsset {
     }
 
     #[setter]
-    fn set_id(&mut self, id: PyAssetId) {
-        self.0.id = id.into()
+    fn set_id(&mut self, id: &PyAny) -> PyResult<()> {
+        self.0.id = PyAssetId::extract_id(id)?;
+        Ok(())
     }
 
     #[getter]
@@ -402,6 +393,10 @@ pub struct PyAssetType(pub AssetType);
 
 #[pymethods]
 impl PyAssetType {
+    fn __eq__(&self, other: &Self) -> bool {
+        self.0 == other.0
+    }
+
     #[staticmethod]
     fn numeric_unconstrained() -> PyResult<Self> {
         Ok(Self(AssetType::Numeric(NumericSpec::unconstrained())))

@@ -1,17 +1,22 @@
 import os
+from email.parser import BytesHeaderParser
+from pathlib import Path
 
 import setuptools
 
 with open('README.md', encoding='utf-8') as readme_file:
     long_description = readme_file.read()
 
-# Release builds replace every occurrence of this placeholder, so it must
-# appear only once in this file. When it is not substituted (e.g. local
-# installs), fall back to the IROHA_PYPI_VERSION environment variable or a
-# local development version.
+# The release script substitutes this placeholder exactly once.
 version = '{{ PYPI_VERSION }}'
 if version.startswith('{{'):
-    version = os.environ.get('IROHA_PYPI_VERSION', '0.0.0.dev0')
+    # An unpacked sdist must keep its published version even when the
+    # release job's environment is absent on the installing machine.
+    if Path('PKG-INFO').is_file():
+        with open('PKG-INFO', 'rb') as metadata:
+            version = BytesHeaderParser().parse(metadata)['Version']
+    else:
+        version = os.environ.get('IROHA_PYPI_VERSION', '0.0.0.dev0')
 
 setuptools.setup(
     name='iroha',
@@ -22,7 +27,7 @@ setuptools.setup(
     author='Soramitsu Co Ltd',
     author_email='admin@soramitsu.co.jp',
     license='Apache-2.0',
-    url='https://github.com/hyperledger/iroha-python',
+    url='https://github.com/hyperledger-iroha/iroha-python/tree/iroha1-main',
     packages=setuptools.find_packages(
         exclude=['dist', 'build', '*.pyc', '.DS_Store',
                  '.vscode',  '.idea', '__pycache__', '*.bak']),
@@ -45,6 +50,6 @@ setuptools.setup(
         "Nexus": "https://nexus.iroha.tech/",
         "Documentation": "https://iroha.readthedocs.io/en/latest/",
         "Doxygen": "https://docs.iroha.tech/",
-        "Source Code": "https://github.com/hyperledger/iroha-python",
+        "Source Code": "https://github.com/hyperledger-iroha/iroha-python/tree/iroha1-main",
     }
 )

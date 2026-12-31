@@ -1,5 +1,3 @@
-version: '3.5'
-
 networks:
   iroha:
     name: ${SUBNET:-iroha-local}
@@ -26,7 +24,7 @@ services:
     volumes:
       - ./iroha:/opt/iroha_data
     ports:
-      - "50051:50051"
+      - "127.0.0.1:50051:50051"
     # logging:
     #   driver: none
 

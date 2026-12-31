@@ -15,7 +15,7 @@ The defaults match the genesis block shipped in ``docker/iroha/``.
 """
 
 import os
-import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 import uuid
 
@@ -43,7 +43,7 @@ def unique_name(prefix='it'):
 
 @pytest.fixture(scope='module')
 def client():
-    return Iroha(ADMIN_ID), IrohaGrpc(HOST)
+    return Iroha(ADMIN_ID), IrohaGrpc(HOST, timeout=COMMIT_TIMEOUT)
 
 
 def send_and_wait(net, transaction, timeout=COMMIT_TIMEOUT):
@@ -80,6 +80,7 @@ def test_create_account_and_query(client):
 
     query = signed_query(iroha, 'GetAccount', account_id=account_id)
     response = net.send_query(query)
+    assert response.WhichOneof('response') == 'account_response', response
     account = response.account_response.account
     assert account.account_id == account_id
     assert account.domain_id == DOMAIN_ID
@@ -119,52 +120,54 @@ def test_asset_transfer_flow(client):
     query = signed_query(iroha, 'GetAccountAssets',
                          account_id=recipient_id)
     response = net.send_query(query)
+    assert response.WhichOneof('response') == 'account_assets_response', response
     assets = response.account_assets_response.account_assets
     assert len(assets) == 1
     assert assets[0].asset_id == asset_id
     assert assets[0].balance == '5.5'
 
 
-def test_sha2_signed_query(client):
-    """Queries signed with a PyNaCl (ed25519/sha2) key are accepted."""
+def test_admin_account_query(client):
+    """Exercise the README query with the key from the demo genesis."""
     iroha, net = client
-    query = iroha.query('GetPeers')
-    IrohaCrypto.sign_query(query, SigningKey.generate())
+    query = signed_query(iroha, 'GetAccount', account_id=ADMIN_ID)
     response = net.send_query(query)
-    assert response is not None
+    assert response.WhichOneof('response') == 'account_response', response
+    assert response.account_response.account.account_id == ADMIN_ID
+
+
+def test_unregistered_sha2_signer_is_rejected(client):
+    """A fresh PyNaCl key does not belong to the admin account."""
+    iroha, net = client
+    query = signed_query(iroha, 'GetAccount', private_key=SigningKey.generate(),
+                         account_id=ADMIN_ID)
+    response = net.send_query(query)
+    assert response.WhichOneof('response') == 'error_response', response
+    # SHA2 support depends on how the Iroha 1 node was built.
+    error = response.error_response
+    assert error.reason in (error.STATELESS_INVALID, error.STATEFUL_INVALID)
 
 
 def test_blocks_stream_receives_committed_block(client):
-    """FetchCommits yields a block once a new transaction is committed."""
+    """FetchCommits yields the submitted transaction, even on a busy node."""
     iroha, net = client
     query = iroha.blocks_query()
     IrohaCrypto.sign_query(query, ADMIN_KEY)
-    stream = net.send_blocks_stream_query(query)
-
-    received = {}
-
-    def read_block():
-        for block_response in stream:
-            received['block'] = block_response
-            return
-
-    reader = threading.Thread(target=read_block, daemon=True)
-    reader.start()
-    time.sleep(1)  # let the stream RPC establish
-
     tx = iroha.transaction([iroha.command(
         'SetAccountDetail', account_id=ADMIN_ID,
-        key='it_key', value='it_value')])
-    IrohaCrypto.sign_transaction(tx, ADMIN_KEY)
-    net.send_tx(tx)
+        key=unique_name(), value='it_value')])
+    expected = IrohaCrypto.hash(tx)
 
-    reader.join(timeout=COMMIT_TIMEOUT)
-    assert 'block' in received, 'no block received on the stream'
-    response = received['block']
-    assert response.WhichOneof('response') == 'block_response'
-    block = response.block_response.block
-    transactions = block.block_v1.payload.transactions
-    assert any(
-        tx.payload.reduced_payload.commands[0]
-        .set_account_detail.key == 'it_key'
-        for tx in transactions)
+    def read_block():
+        for response in net.send_blocks_stream_query(query):
+            assert response.WhichOneof('response') == 'block_response', response
+            block = response.block_response.block.block_v1
+            if any(IrohaCrypto.hash(t) == expected for t in block.payload.transactions):
+                return
+        pytest.fail('stream ended before the submitted transaction arrived')
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+        reader = executor.submit(read_block)
+        time.sleep(1)  # FetchCommits has no subscription acknowledgement.
+        send_and_wait(net, tx)
+        reader.result(timeout=COMMIT_TIMEOUT)

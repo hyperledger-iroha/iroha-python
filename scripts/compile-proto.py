@@ -3,64 +3,36 @@
 # Copyright Soramitsu Co., Ltd. All Rights Reserved.
 # SPDX-License-Identifier: Apache-2.0
 #
-"""Compile the Iroha protobuf schema into Python modules.
+"""Regenerate the checked-in Python modules with the pinned grpcio-tools."""
 
-Requires grpcio-tools (see dev-requirements.txt). The generated *_pb2.py
-files are checked into the repository; run this script only when the
-schema/*.proto files change.
-"""
-
-import os
+from pathlib import Path
 import re
 import subprocess
 import sys
+from tempfile import TemporaryDirectory
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-PROTO_PATH = os.path.join(HERE, '..', 'schema')
-OUT_DIR = os.path.join(HERE, '..', 'iroha')
-
-PROTOS = sorted(
-    os.path.join(PROTO_PATH, f)
-    for f in os.listdir(PROTO_PATH) if f.endswith('.proto')
-)
-SERVICE_PROTO = os.path.join(PROTO_PATH, 'endpoint.proto')
-
-
-def compile_proto(proto):
-    cmd = [
-        sys.executable, '-m', 'grpc_tools.protoc',
-        '--proto_path=' + PROTO_PATH,
-        '--python_out=' + OUT_DIR,
-    ]
-    if proto == SERVICE_PROTO:
-        cmd.append('--grpc_python_out=' + OUT_DIR)
-    cmd.append(proto)
-    subprocess.run(cmd, check=True)
-
-
-def fix_imports():
-    """Turn absolute sibling imports (``import foo_pb2 as foo__pb2``)
-    emitted by protoc into relative ones (``from . import ...``)."""
-    pattern = re.compile(r'^import ([a-z_0-9]+_pb2)( as [a-zA-Z_0-9]+)?',
-                         re.MULTILINE)
-    for name in os.listdir(OUT_DIR):
-        if not (name.endswith('_pb2.py') or name.endswith('_pb2_grpc.py')):
-            continue
-        path = os.path.join(OUT_DIR, name)
-        with open(path) as f:
-            content = f.read()
-        fixed = pattern.sub(r'from . import \1\2', content)
-        if fixed != content:
-            with open(path, 'w') as f:
-                f.write(fixed)
+ROOT = Path(__file__).resolve().parents[1]
+SCHEMA = ROOT / 'schema'
+PACKAGE = ROOT / 'iroha'
 
 
 def main():
-    for proto in PROTOS:
-        print('compiling', os.path.basename(proto))
-        compile_proto(proto)
-    fix_imports()
-    print('Done.')
+    protoc = [sys.executable, '-m', 'grpc_tools.protoc', f'--proto_path={SCHEMA}']
+    # Stage both compiler runs and import fixes before touching the package.
+    with TemporaryDirectory(dir=PACKAGE) as tmp:
+        subprocess.run([*protoc, f'--python_out={tmp}', *sorted(SCHEMA.glob('*.proto'))],
+                       check=True)
+        subprocess.run([*protoc, f'--grpc_python_out={tmp}', SCHEMA / 'endpoint.proto'],
+                       check=True)
+
+        modules = list(Path(tmp).glob('*.py'))
+        for module in modules:
+            source = module.read_text(encoding='utf-8')
+            source = re.sub(r'^import (\w+_pb2)\b', r'from . import \1', source,
+                            flags=re.MULTILINE)
+            module.write_text(source, encoding='utf-8', newline='\n')
+        for module in modules:
+            module.replace(PACKAGE / module.name)
 
 
 if __name__ == '__main__':

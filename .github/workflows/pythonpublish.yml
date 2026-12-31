@@ -4,24 +4,31 @@ on:
   release:
     types: [created]
 
+permissions:
+  contents: read
+
 jobs:
   deploy:
+    if: startsWith(github.event.release.tag_name, '1.') || startsWith(github.event.release.tag_name, 'v1.')
     runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
     - name: Set up Python
       uses: actions/setup-python@v5
       with:
-        python-version: '3.x'
+        python-version: '3.13'
     - name: Install dependencies
       run: |
         python -m pip install --upgrade pip
-        pip install build twine
-    - name: Build and publish
+        python -m pip install build twine
+    - name: Build and check package
       env:
-        TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}
-        TWINE_PASSWORD: ${{ secrets.PYPI_IROHA }}
         IROHA_PYPI_VERSION: ${{ github.event.release.tag_name }}
       run: |
         python -m build
-        twine upload --skip-existing dist/*
+        python -m twine check --strict dist/*
+    - name: Publish package
+      env:
+        TWINE_USERNAME: ${{ secrets.PYPI_USERNAME }}
+        TWINE_PASSWORD: ${{ secrets.PYPI_IROHA }}
+      run: python -m twine upload dist/*

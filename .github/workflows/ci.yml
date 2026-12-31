@@ -1,18 +1,15 @@
-name: CI
+name: Iroha 1 CI
 
 on:
   push:
     branches:
       - iroha1-main
-      - master
-      - main
     tags:
-      - 'v*'
+      - 'v1.*'
+      - '1.*'
   pull_request:
     branches:
       - iroha1-main
-      - master
-      - main
 
 permissions:
   contents: read
@@ -34,18 +31,14 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install -e . -r dev-requirements.txt
       - name: Run tests
-        run: python -m pytest iroha/tests -v
+        run: python -m pytest iroha/tests/unit scripts/test_schema.py -v
 
   integration:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - name: Start Iroha node
-        working-directory: docker
-        env:
-          SUBNET: ci
-          IROHA_VERSION: '1.6.0'
-        run: docker compose up -d
+        run: docker compose -f docker/docker-compose.yaml up -d
       - name: Wait for Torii endpoint
         run: |
           timeout 180 bash -c 'until (echo > /dev/tcp/127.0.0.1/50051) 2>/dev/null; do sleep 2; done'
@@ -59,15 +52,13 @@ jobs:
       - name: Run tests
         run: |
           export IROHA_HOST_ADDR=127.0.0.1:50051
-          export IROHA_ADMIN_PRIVATE_KEY="$(cat docker/iroha/keys/admin@test.priv)"
-          python -m pytest iroha/tests -v
+          IROHA_ADMIN_PRIVATE_KEY="$(cat docker/iroha/keys/admin@test.priv)"
+          test -n "$IROHA_ADMIN_PRIVATE_KEY"
+          export IROHA_ADMIN_PRIVATE_KEY
+          python -m pytest iroha/tests/integration -v
       - name: Stop Iroha node
         if: always()
-        working-directory: docker
-        env:
-          SUBNET: ci
-          IROHA_VERSION: '1.6.0'
-        run: docker compose down -v
+        run: docker compose -f docker/docker-compose.yaml down -v
 
   build:
     runs-on: ubuntu-latest
@@ -76,11 +67,21 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
-      - name: Build package
+      - name: Build a versioned source archive
         run: |
           python -m pip install --upgrade pip
-          python -m pip install build
-          python -m build
+          python -m pip install build twine
+          IROHA_PYPI_VERSION=0.0.0.dev1 python -m build --sdist
+      - name: Rebuild the wheel without the release environment
+        run: |
+          python -m pip wheel --no-deps --no-cache-dir dist/*.tar.gz -w dist
+          test -f dist/iroha-0.0.0.dev1-py3-none-any.whl
+          python -m twine check --strict dist/*
+      - name: Test the installed wheel
+        run: |
+          python -m pip install dist/*.whl pytest
+          python -m pip check
+          python -I -m pytest iroha/tests/unit -q
       - uses: actions/upload-artifact@v4
         with:
           name: dist

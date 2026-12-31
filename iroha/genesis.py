@@ -13,15 +13,12 @@ CLI usage::
     python -m iroha.genesis genesis.block.json > genesis.md
 """
 
-import json
 import sys
 
 from google.protobuf import json_format
 
 from . import block_pb2
-from . import primitive_pb2
-
-_ROLE_NAMES = primitive_pb2.RolePermission.DESCRIPTOR.values_by_number
+from .primitive_pb2 import RolePermission
 
 
 def _md_table(name, header, rows):
@@ -54,7 +51,7 @@ def genesis_markdown(block):
                 domain_rows.append([c.domain_id, c.default_role])
             elif com.HasField("create_role"):
                 c = com.create_role
-                perms = [_ROLE_NAMES[p].name for p in c.permissions]
+                perms = [RolePermission.Name(p) for p in c.permissions]
                 roles[c.role_name] = perms
                 role_rows.append([c.role_name, ", ".join(perms)])
             elif com.HasField("create_asset"):
@@ -64,20 +61,25 @@ def genesis_markdown(block):
             elif com.HasField("create_account"):
                 c = com.create_account
                 acc_id = f"{c.account_name}@{c.domain_id}"
-                def_role = domains.get(c.domain_id)
-                perms = set(roles.get(def_role, ()))
-                accounts[acc_id] = ([def_role] if def_role else [], perms)
+                default_role = domains.get(c.domain_id)
+                accounts[acc_id] = [default_role] if default_role else []
             elif com.HasField("append_role"):
                 c = com.append_role
-                acc = accounts.get(c.account_id)
-                if acc:
-                    acc[0].append(c.role_name)
-                    acc[1].update(roles.get(c.role_name, ()))
+                assigned = accounts.get(c.account_id)
+                if assigned is not None and c.role_name not in assigned:
+                    assigned.append(c.role_name)
+            elif com.HasField("detach_role"):
+                c = com.detach_role
+                assigned = accounts.get(c.account_id)
+                if assigned is not None and c.role_name in assigned:
+                    assigned.remove(c.role_name)
 
-    account_rows = [
-        [acc, ", ".join(roles_acc), ", ".join(sorted(perms))]
-        for acc, (roles_acc, perms) in accounts.items()
-    ]
+    # A detached role may share permissions with a role still assigned.
+    account_rows = []
+    for account_id, assigned in accounts.items():
+        perms = {p for role in assigned for p in roles.get(role, ())}
+        account_rows.append(
+            [account_id, ", ".join(assigned), ", ".join(sorted(perms))])
 
     return (
         _md_table("Domains", ["Domain id", "Default Role"], domain_rows)
@@ -93,10 +95,8 @@ def genesis_markdown_from_json(text):
 
     :param text: JSON string (or already-parsed dict) of a serialized block
     """
-    block = json_format.Parse(
-        json.dumps(text) if isinstance(text, dict) else text,
-        block_pb2.Block(),
-        ignore_unknown_fields=True)
+    parse = json_format.ParseDict if isinstance(text, dict) else json_format.Parse
+    block = parse(text, block_pb2.Block())
     return genesis_markdown(block)
 
 
@@ -106,7 +106,7 @@ def main(argv=None):
         print("Usage: python -m iroha.genesis <genesis-block.json>",
               file=sys.stderr)
         return 1
-    with open(argv[0]) as f:
+    with open(argv[0], encoding="utf-8") as f:
         print(genesis_markdown_from_json(f.read()), end="")
     return 0
 

@@ -1,23 +1,23 @@
-# Wheel Build Utilities
+# Iroha 1 protobuf tools
 
-Here are stored the scripts that help build a wheel for pypi repository:
-
-* `download-schema.py` - downloads Iroha's shared model proto files to schema folder
-* `compile-proto.py` - compiles downloaded proto to Python includes format and fixes relative imports for iroha package
-
-**Most likely you do NOT need those scripts.**
-
-Anyway, they can successfully run inside `hyperledger/iroha:develop-build` Docker container.
-
-You may need to build the wheel on your own only in exceptional cases.
-Please use `pip install iroha` or `pip install --upgrade iroha` by default.
-
-The wheel itself can be built and installed with:
+The package includes generated Python modules. To build a wheel from the
+`iroha1-main` checkout, run these commands from the repository root with
+Python 3.10 or newer.
 
 ```bash
-cd iroha-python
-scripts/download-schema.py
-scripts/compile-proto.py
-python3 setup.py bdist_wheel
-pip install dist/iroha*.whl
+python -m pip install build
+python -m build --wheel
 ```
+
+To regenerate the modules from the checked-in `schema/*.proto` files,
+install the pinned compiler and run the offline checks.
+
+```bash
+python -m pip install -r dev-requirements.txt
+python scripts/compile-proto.py
+python -m pytest scripts/test_schema.py
+```
+
+To restore the schema from the [Iroha 1.6.0 release](https://github.com/hyperledger-iroha/iroha/tree/1.6.0/shared_model/schema),
+run `python scripts/download-schema.py` before compiling. This overwrites
+local edits in `schema/`. Review the changes in `schema/` and `iroha/` together.

@@ -27,6 +27,8 @@ class IrohaCrypto(object):
     Collection of general crypto-related functions
     """
 
+    _SHA2_KEY_PREFIX = 'ed0120'
+
     @staticmethod
     def derive_public_key(private_key):
         """
@@ -40,7 +42,7 @@ class IrohaCrypto(object):
             hex_public_key = binascii.hexlify(public_key)
             return hex_public_key
         elif isinstance(private_key, ed25519_sha2.SigningKey):
-            return 'ed0120' + binascii.hexlify(private_key.verify_key._key).decode("utf-8")
+            return IrohaCrypto._SHA2_KEY_PREFIX + bytes(private_key.verify_key).hex()
 
     @staticmethod
     def get_payload_to_be_signed(proto):
@@ -131,18 +133,20 @@ class IrohaCrypto(object):
     @staticmethod
     def is_sha2_signature_valid(message, signature):
         """
-        Verify sha2 signature validity.
+        Verify a SHA2 signature. Invalid encodings and signatures return False.
         :param signature: the signature to be checked
         :param message: message to check the signature against
         :return: bool, whether the signature is valid for the message
         """
         parse_message = IrohaCrypto.get_payload_to_be_signed(message)
+        prefix = IrohaCrypto._SHA2_KEY_PREFIX
+        if signature.public_key[:len(prefix)].lower() != prefix:
+            return False
         try:
             signature_bytes = binascii.unhexlify(signature.signature)
             public_key = ed25519_sha2.VerifyKey(
-                binascii.unhexlify(signature.public_key)[3:])
-            valid_message = ed25519_sha2.VerifyKey.verify(
-                public_key, parse_message, signature_bytes)
+                binascii.unhexlify(signature.public_key[len(prefix):]))
+            valid_message = public_key.verify(parse_message, signature_bytes)
         except (binascii.Error, ValueError, nacl.exceptions.BadSignatureError):
             return False
         return valid_message == parse_message

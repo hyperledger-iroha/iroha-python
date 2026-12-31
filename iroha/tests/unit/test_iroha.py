@@ -6,7 +6,7 @@ import pytest
 from google.protobuf.timestamp_pb2 import Timestamp
 from nacl.signing import SigningKey
 
-from iroha import Iroha, IrohaCrypto, IrohaGrpc, ed25519_sha2
+from iroha import Iroha, IrohaCrypto, IrohaGrpc
 from iroha import endpoint_pb2
 from iroha import primitive_pb2
 from iroha import queries_pb2
@@ -18,8 +18,7 @@ PUBLIC_KEY = '313a07e6384776ed95447710d15e59148473ccfc052a681317a72a69f2a49910'
 
 SHA2_PRIVATE_KEY = SigningKey(
     b'\x99\xfe\x89i\xac\xda\xfb\t\xbf\xdd\x00F7\x0e/\xa2X\x0b\x0c%\x91\xa266%%\r\xa1Mw\x1bc')
-SHA2_PUBLIC_KEY = ('ed0120' + binascii.hexlify(
-    SHA2_PRIVATE_KEY.verify_key._key).decode('utf-8'))
+SHA2_PUBLIC_KEY = 'ed0120' + bytes(SHA2_PRIVATE_KEY.verify_key).hex()
 
 
 def make_transaction(iroha=None):
@@ -253,6 +252,19 @@ class TestCrypto:
         query.payload.meta.query_counter = 100
         assert not IrohaCrypto.is_sha2_signature_valid(query,
                                                        query.signature)
+
+    @pytest.mark.parametrize('field, value', [
+        ('signature', 'not-hex'),
+        ('signature', 'ab'),
+        ('public_key', 'ed0120zz'),
+        ('public_key', 'ed0120ab'),
+        ('public_key', '000000' + SHA2_PUBLIC_KEY[6:]),
+    ])
+    def test_malformed_sha2_signature(self, field, value):
+        query = make_query()
+        IrohaCrypto.sign_query(query, SHA2_PRIVATE_KEY)
+        setattr(query.signature, field, value)
+        assert not IrohaCrypto.is_sha2_signature_valid(query, query.signature)
 
     def test_sign_and_verify_sha2(self):
         tx = make_transaction()

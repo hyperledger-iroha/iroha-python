@@ -1,3 +1,6 @@
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 import setuptools
 
 with open('README.md', 'r') as readme_file:
@@ -9,7 +12,7 @@ setuptools.setup(
     description='Python library for Hyperledger Iroha',
     long_description=long_description,
     long_description_content_type='text/markdown',
-    author='Soramitsu Co Ltd',
+    author='Hyperledger Iroha Contributors',
     author_email='admin@soramitsu.co.jp',
     license='Apache-2.0',
     url='https://github.com/hyperledger/iroha-python',

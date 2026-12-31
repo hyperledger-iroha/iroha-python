@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
+
 """
 This example demonstrates how to use pagination:
 https://iroha.readthedocs.io/en/develop/develop/api/queries.html#result-pagination

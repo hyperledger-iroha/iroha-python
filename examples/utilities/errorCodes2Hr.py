@@ -1,4 +1,6 @@
 #!/usr/bin/env python3
+# Copyright contributors to Hyperledger Iroha.
+# SPDX-License-Identifier: Apache-2.0
 
 # result codes are translated for text from documentation:
 # https://iroha.readthedocs.io/en/develop/develop/api/commands.html
